@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import type { GridPoint } from '@/lib/db';
 import LocalTime from '@/components/LocalTime';
 import { visibilityTone } from '@/lib/grid-rank-scale';
@@ -26,8 +27,28 @@ type Props = {
  */
 export default function GridSnapshotPicker({ snapshots, activeId, onSelect }: Props) {
   const ordered = [...snapshots].reverse();
+  const scrollerRef = useRef<HTMLDivElement>(null);
+
+  // With many snapshots the row scrolls: keep the active one in view (the latest on first load),
+  // moving only the row itself, never the page.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const active = scroller?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (!scroller || !active) return;
+    // The scroller is `relative`, so it is the offsetParent of its buttons.
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    if (left < scroller.scrollLeft) scroller.scrollLeft = left - 8;
+    else if (right > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = right - scroller.clientWidth + 8;
+  }, [activeId]);
+
   return (
-    <div role="radiogroup" aria-label="Snapshot shown on the map" className="flex gap-1.5 overflow-x-auto pb-1">
+    <div
+      ref={scrollerRef}
+      role="radiogroup"
+      aria-label="Snapshot shown on the map"
+      className="scrollbar-thin relative flex gap-1.5 overflow-x-auto overscroll-x-contain pb-2"
+    >
       {ordered.map((snapshot, index) => {
         const active = snapshot.id === activeId;
         const latest = index === ordered.length - 1;
@@ -38,7 +59,7 @@ export default function GridSnapshotPicker({ snapshots, activeId, onSelect }: Pr
             role="radio"
             aria-checked={active}
             onClick={() => onSelect(snapshot.id)}
-            className={`shrink-0 rounded-lg border px-3 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
+            className={`shrink-0 rounded-lg border px-3 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${
               active
                 ? 'border-blue-600 bg-blue-50 dark:border-blue-400 dark:bg-blue-950'
                 : 'border-slate-200 bg-white hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-500'

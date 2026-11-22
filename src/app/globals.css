@@ -79,6 +79,7 @@ html { scroll-behavior: smooth; }
 }
 .scrollbar-thin::-webkit-scrollbar {
   width: 4px;
+  height: 6px; /* horizontal scrollers, e.g. the geo-grid snapshot picker */
 }
 .scrollbar-thin::-webkit-scrollbar-track {
   background: transparent;

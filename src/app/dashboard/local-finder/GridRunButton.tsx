@@ -38,33 +38,35 @@ export default function GridRunButton({ runId, keyword, pointCount, lastMode, de
   const [mode, setMode] = useState<GridQueueMode>(lastMode === 'live' ? 'standard' : lastMode);
   const [state, action] = useActionState<GridRunState, FormData>(rerunGridMonitor, null);
   const panelId = useId();
-  const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  // A native modal dialog sits in the top layer, so no parent overflow or stacking context can clip it
+  // (the compact button lives in the narrow, overflow-hidden monitors sidebar).
   useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { setOpen(false); triggerRef.current?.focus(); }
-    };
-    const onPointer = (event: PointerEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointer);
-    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onPointer); };
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
   }, [open]);
+
+  function close() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
 
   const selected = GRID_QUEUE_MODES.find((option) => option.value === mode)!;
   const cost = formatUsd(estimateGridCost(pointCount, mode, depth));
 
   return (
-    <div ref={wrapperRef} className="relative">
+    <>
       <button
         ref={triggerRef}
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(true)}
         className={compact
           ? 'inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-blue-300 dark:hover:bg-blue-950'
           : 'inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600'}
@@ -73,24 +75,31 @@ export default function GridRunButton({ runId, keyword, pointCount, lastMode, de
         Run{compact ? '' : ' again'}
       </button>
 
-      {open && (
-        <form
-          id={panelId}
-          action={action}
-          aria-label={`Run "${keyword}" again`}
-          className="absolute right-0 z-[1100] mt-2 w-72 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-xl shadow-slate-900/10 dark:border-slate-700 dark:bg-slate-900"
-        >
+      <dialog
+        ref={dialogRef}
+        id={panelId}
+        aria-labelledby={`${panelId}-title`}
+        onClose={() => setOpen(false)}
+        onCancel={(event) => { event.preventDefault(); close(); }}
+        onClick={(event) => { if (event.target === event.currentTarget) close(); }}
+        className="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-0 text-left shadow-2xl shadow-slate-900/20 backdrop:bg-slate-900/40 backdrop:backdrop-blur-[2px] dark:border-slate-700 dark:bg-slate-900"
+      >
+        {open && (
+        <form action={action} className="p-5">
           <input type="hidden" name="run_id" value={runId} />
           <input type="hidden" name="queue_mode" value={mode} />
           <div className="flex items-start justify-between gap-3">
-            <p className="text-sm font-bold text-slate-900 dark:text-white">New snapshot</p>
-            <button type="button" onClick={() => setOpen(false)} aria-label="Cancel" className="-m-1 rounded p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white">
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 id={`${panelId}-title`} className="text-base font-bold text-slate-900 dark:text-white">New snapshot</h2>
+              <p className="mt-0.5 truncate text-sm text-slate-700 dark:text-slate-300" title={keyword}>{keyword}</p>
+            </div>
+            <button type="button" onClick={close} aria-label="Cancel" className="-m-1 shrink-0 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-slate-800 dark:hover:text-white">
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{pointCount} points · top {depth} results, billed by DataForSEO.</p>
+          <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">{pointCount} points · top {depth} results, billed by DataForSEO.</p>
 
-          <fieldset className="mt-3">
+          <fieldset className="mt-4">
             <legend className="sr-only">API mode</legend>
             <div className="space-y-1.5">
               {GRID_QUEUE_MODES.map((option) => {
@@ -119,12 +128,13 @@ export default function GridRunButton({ runId, keyword, pointCount, lastMode, de
             </p>
           )}
 
-          <div className="mt-3">
+          <div className="mt-4">
             <ConfirmButton cost={cost} mode={selected.label} />
             <p className="mt-1.5 text-center text-[11px] text-slate-600 dark:text-slate-400">Estimate from DataForSEO list prices.</p>
           </div>
         </form>
-      )}
-    </div>
+        )}
+      </dialog>
+    </>
   );
 }

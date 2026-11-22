@@ -1,6 +1,7 @@
 'use client';
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { MapPin } from 'lucide-react';
 import type { GridPoint } from '@/lib/db';
 import { computeCompetitors, computeGridSummary, computeRingStats, type CompetitorSummary } from './grid-insights';
 import { formatDistance } from '@/lib/grid-preferences';
@@ -63,10 +64,27 @@ function MetricCells({ coverage, arp, solv, strong = false }: { coverage: number
   const tone = strong ? 'font-black text-slate-900 dark:text-white' : 'font-bold text-slate-800 dark:text-slate-200';
   return (
     <>
-      <td className={`py-2.5 pr-3 text-right tabular-nums ${tone}`}>{coverage}%</td>
-      <td className={`py-2.5 pr-3 text-right tabular-nums ${tone}`}>{arp == null ? '—' : `#${arp}`}</td>
-      <td className={`py-2.5 pr-3 text-right tabular-nums ${tone}`}>{solv}%</td>
+      <td className={`hidden py-2.5 pr-3 text-right align-top tabular-nums sm:table-cell ${tone}`}>{coverage}%</td>
+      <td className={`py-2.5 pr-3 text-right align-top tabular-nums ${tone}`}>{arp == null ? '—' : `#${arp}`}</td>
+      <td className={`py-2.5 pr-3 text-right align-top tabular-nums ${tone}`}>{solv}%</td>
     </>
+  );
+}
+
+/** Secondary line under a business name: top 3 count, visibility, rating. Wraps instead of widening the table. */
+function PackDetails({ top3Count, totalPoints, visibility, rating, visibilityClass = '' }: { top3Count: number; totalPoints: number; visibility: number; rating: number | null; visibilityClass?: string }) {
+  return (
+    <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-xs tabular-nums text-slate-600 dark:text-slate-400">
+      <span className="whitespace-nowrap">top 3 on {top3Count}/{totalPoints}</span>
+      <span aria-hidden="true">·</span>
+      <span className="whitespace-nowrap">visibility <span className={`font-bold ${visibilityClass}`}>{visibility}%</span></span>
+      {rating != null && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="whitespace-nowrap">{rating.toFixed(1)}<span aria-hidden="true">★</span><span className="sr-only"> stars</span></span>
+        </>
+      )}
+    </p>
   );
 }
 
@@ -214,56 +232,52 @@ export default function GridResults({ results, previousResults, gridSize, layout
             Ranked by top 3 share (SoLV): the share of all grid points where a business is in the local pack, the top 3.
             Coverage: share of points where it appears in the top {depth}. ARP: average rank where found.
           </p>
-          <table className="w-full text-sm">
+          {/* Fixed layout: the name column takes what is left and truncates, so the table never scrolls sideways. */}
+          <table className="w-full table-fixed text-sm">
             <thead>
               <tr className="text-xs text-slate-600 dark:text-slate-400">
                 <th scope="col" className="pb-2 pl-3 pr-3 text-left font-bold">Business</th>
-                <th scope="col" className="hidden pb-2 pr-3 text-left font-bold sm:table-cell"><span className="sr-only">Presence and rating</span></th>
-                <th scope="col" className="pb-2 pr-3 text-right font-bold">Coverage</th>
-                <th scope="col" className="pb-2 pr-3 text-right font-bold">ARP</th>
-                <th scope="col" className="pb-2 pr-3 text-right font-bold">SoLV</th>
-                <th scope="col" className="pb-2 pr-3"><span className="sr-only">Map</span></th>
+                <th scope="col" className="hidden w-24 pb-2 pr-3 text-right font-bold sm:table-cell">Coverage</th>
+                <th scope="col" className="w-16 pb-2 pr-3 text-right font-bold">ARP</th>
+                <th scope="col" className="w-16 pb-2 pr-3 text-right font-bold">SoLV</th>
+                <th scope="col" className="w-12 pb-2 pr-2 sm:w-32"><span className="sr-only">Map</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               <tr className="bg-slate-50 dark:bg-slate-800/50">
                 <td className="py-2.5 pl-3 pr-3">
-                  <p className="font-bold text-slate-900 dark:text-white">You</p>
-                  <p className="max-w-[24rem] truncate text-xs text-slate-600 dark:text-slate-400" title={targetName}>{targetName}</p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 sm:hidden">
-                    top 3 on {summary.top3Count}/{summary.totalPoints} · avg {summary.arp == null ? '—' : `#${summary.arp}`}
+                  <p className="truncate font-bold text-slate-900 dark:text-white" title={targetName}>
+                    You <span className="font-normal text-slate-600 dark:text-slate-400">· {targetName}</span>
                   </p>
-                </td>
-                <td className="hidden py-2.5 pr-3 text-xs tabular-nums text-slate-700 dark:text-slate-300 sm:table-cell">
-                  top 3 on {summary.top3Count}/{summary.totalPoints} points · visibility <span className={`font-bold ${visibilityTone(ato).text}`}>{ato}%</span>
-                  {summary.avgRating != null && <> · {summary.avgRating.toFixed(1)}<span aria-hidden="true">★</span><span className="sr-only"> stars</span></>}
+                  <PackDetails top3Count={summary.top3Count} totalPoints={summary.totalPoints} visibility={ato} rating={summary.avgRating} visibilityClass={visibilityTone(ato).text} />
                 </td>
                 <MetricCells coverage={summary.coverage} arp={summary.arp} solv={summary.solv} strong />
-                <td className="py-2.5 pr-3" />
+                <td className="py-2.5 pr-2" />
               </tr>
               {topCompetitors.map((c) => {
                 const isActive = highlight?.key === c.key;
                 return (
                   <tr key={c.key} className={isActive ? 'bg-blue-50 dark:bg-blue-950/50' : ''}>
                     <td className="py-2.5 pl-3 pr-3">
-                      <p className="max-w-[24rem] truncate font-bold text-slate-900 dark:text-white" title={c.name}>{c.name}</p>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 sm:hidden">
-                        top 3 on {c.top3Count}/{c.totalPoints} · avg #{c.avgRank}
-                      </p>
-                    </td>
-                    <td className="hidden py-2.5 pr-3 text-xs tabular-nums text-slate-700 dark:text-slate-300 sm:table-cell">
-                      top 3 on {c.top3Count}/{c.totalPoints} points · visibility {c.visibilityScore}%
-                      {c.avgRating != null && <> · {c.avgRating.toFixed(1)}<span aria-hidden="true">★</span><span className="sr-only"> stars</span></>}
+                      <p className="truncate font-bold text-slate-900 dark:text-white" title={c.name}>{c.name}</p>
+                      <PackDetails top3Count={c.top3Count} totalPoints={c.totalPoints} visibility={c.visibilityScore} rating={c.avgRating} />
                     </td>
                     <MetricCells coverage={c.coverage} arp={c.arp} solv={c.solv} />
-                    <td className="py-2.5 pr-3 text-right">
+                    <td className="py-2 pr-2 text-right align-top">
                       <button
                         type="button"
                         aria-pressed={isActive}
+                        aria-label={`${isActive ? 'Hide' : 'Show'} ${c.name} on the map`}
+                        title={isActive ? 'Shown on map' : 'Show on map'}
                         onClick={() => showOnMap(isActive ? null : c, true)}
-                        className="whitespace-nowrap rounded-md px-2 py-1 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-blue-300 dark:hover:bg-blue-950"
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                          isActive
+                            ? 'bg-blue-700 text-white hover:bg-blue-800'
+                            : 'text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950'
+                        }`}
                       >
-                        {isActive ? 'Shown on map' : 'Show on map'}
+                        <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="hidden sm:inline">{isActive ? 'Shown on map' : 'Show on map'}</span>
                       </button>
                     </td>
                   </tr>
