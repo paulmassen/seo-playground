@@ -387,17 +387,17 @@ export default function KeywordRow({ kw, history, latest, previous, aiModeHistor
         className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors cursor-pointer select-none"
         onClick={() => setExpanded((v) => !v)}
       >
-        <td className="px-5 py-3.5">
-          <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
+        <td className="min-w-0 px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-1.5 font-bold text-slate-800 dark:text-white">
             <span
-              className="inline-block text-[8px] text-slate-300 transition-transform duration-200"
+              className="shrink-0 text-[8px] text-slate-300 transition-transform duration-200"
               style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
             >
               ▼
             </span>
-            {kw.keyword}
+            <span className="truncate" title={kw.keyword}>{kw.keyword}</span>
           </div>
-          <div className="text-[10px] text-slate-400 pl-4">{kw.location} · {kw.language}</div>
+          <div className="truncate pl-4 text-[10px] text-slate-400" title={`${kw.location} · ${kw.language}`}>{kw.location} · {kw.language}</div>
         </td>
         <td className="px-2 py-3.5 text-center">
           {pending ? <span className="text-[9px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">Queued</span> : !latest ? <span className="text-[10px] text-slate-300">—</span> : (
@@ -417,15 +417,15 @@ export default function KeywordRow({ kw, history, latest, previous, aiModeHistor
         <td className="px-2 py-3.5 text-center">
           <AiModeCell enabled={kw.aiMode} pending={aiModePending} latest={aiModeHistory[0]} previous={aiModeHistory[1]} />
         </td>
-        <td className="px-2 py-3.5 text-center">
+        <td className="hidden px-2 py-3.5 text-center sm:table-cell">
           <TrendBadge current={currPos} previous={prevPos} />
         </td>
-        <td className="px-2 py-3.5">
+        <td className="hidden px-2 py-3.5 2xl:table-cell">
           <div className="flex justify-center">
             <Sparkline history={history} />
           </div>
         </td>
-        <td className="px-2 py-3.5 text-slate-400 text-[10px] whitespace-nowrap">
+        <td className="hidden whitespace-nowrap px-2 py-3.5 text-[10px] text-slate-400 2xl:table-cell">
           {latest ? formatDate(latest.checkedAt, hydrated ? undefined : 'UTC') : '—'}
         </td>
         <td className="px-2 py-3.5" onClick={(e) => e.stopPropagation()}>

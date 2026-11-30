@@ -86,38 +86,47 @@ export default function RankTrackerTable({ rows, hasCreds, pendingKeywordIds, pe
   }
 
   return (
-    <div className="overflow-x-auto">
-    <table className="w-full text-xs">
-      <thead>
-        <tr className="border-b border-slate-50 dark:border-slate-800">
-          <Header label="Keyword" sortK="keyword" align="left" className="!px-5" />
-          <Header label="Pos." hint={METRIC_HINTS.position} sortK="position" align="center" />
-          <Header label="AI Mode" hint="Google AI Mode: #n is the domain's rank among the sites the answer cites. Opt in per keyword." sortK="aiMode" align="center" />
-          <Header label="Trend" hint={METRIC_HINTS.rankTrend} sortK="trend" align="center" />
-          <th className="text-center px-2 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">14d</th>
-          <Header label="Checked" sortK="checked" align="left" />
-          <th className="px-2 py-3"><span className="sr-only">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
-        {sorted.map(({ kw, history, latest, previous, aiModeHistory }) => (
-          <KeywordRow
-            key={kw.id}
-            kw={kw}
-            history={history}
-            latest={latest}
-            previous={previous}
-            aiModeHistory={aiModeHistory}
-            hasCreds={hasCreds}
-            pending={pendingKeywordIds.includes(kw.id)}
-            aiModePending={pendingAiModeIds.includes(kw.id)}
-            checkAction={checkAction}
-            removeAction={removeAction}
-            aiModeAction={aiModeAction}
-          />
-        ))}
-      </tbody>
-    </table>
+    <div className="min-w-0">
+      <table className="w-full table-fixed text-xs">
+        <colgroup>
+          <col />
+          <col className="w-[4.5rem]" />
+          <col className="w-[5.5rem]" />
+          <col className="hidden w-[4rem] sm:table-column" />
+          <col className="hidden w-[5.5rem] 2xl:table-column" />
+          <col className="hidden w-[6.5rem] 2xl:table-column" />
+          <col className="w-[6.25rem]" />
+        </colgroup>
+        <thead>
+          <tr className="border-b border-slate-50 dark:border-slate-800">
+            <Header label="Keyword" sortK="keyword" align="left" className="!px-5" />
+            <Header label="Pos." hint={METRIC_HINTS.position} sortK="position" align="center" />
+            <Header label="AI Mode" hint="Google AI Mode: #n is the domain's rank among the sites the answer cites. Opt in per keyword." sortK="aiMode" align="center" />
+            <Header label="Trend" hint={METRIC_HINTS.rankTrend} sortK="trend" align="center" className="hidden sm:table-cell" />
+            <th className="hidden px-2 py-3 text-center text-[10px] font-black uppercase tracking-widest text-slate-400 2xl:table-cell">14d</th>
+            <Header label="Checked" sortK="checked" align="left" className="hidden 2xl:table-cell" />
+            <th className="px-2 py-3"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+          {sorted.map(({ kw, history, latest, previous, aiModeHistory }) => (
+            <KeywordRow
+              key={kw.id}
+              kw={kw}
+              history={history}
+              latest={latest}
+              previous={previous}
+              aiModeHistory={aiModeHistory}
+              hasCreds={hasCreds}
+              pending={pendingKeywordIds.includes(kw.id)}
+              aiModePending={pendingAiModeIds.includes(kw.id)}
+              checkAction={checkAction}
+              removeAction={removeAction}
+              aiModeAction={aiModeAction}
+            />
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
