@@ -9,6 +9,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.8.1] — 2026-11-30
+
+### Fixed
+- **Geo-grid results layout** — snapshot navigation remains usable, the local-pack table scrolls within its panel, and the run dialog stays readable on smaller screens.
+- **Rank Tracker table overflow** — wide result cells no longer force the dashboard beyond its viewport.
+- **Task notifications** — completed Rank Tracker and Review Velocity tasks now leave the bell automatically after 45 seconds.
+
+---
+
 ## [0.8.0] — 2026-11-17
 
 ### Added

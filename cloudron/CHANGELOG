@@ -1,3 +1,8 @@
+[0.8.1]
+* Geo-grid: snapshot navigation, local-pack table scrolling and the run dialog stay usable on smaller screens
+* Fix Rank Tracker table overflow on narrow viewports
+* Fix task notifications: completed Rank Tracker and Review Velocity tasks leave the bell automatically after 45 seconds
+
 [0.8.0]
 * New Backlinks workspace: up to 8 server-side filters, live/lost/all and one-per-domain/anchor views, loaded-result quick filters, richer link details, clickable summary breakdowns and a 27-column CSV export
 * New Rank Tracker Google AI Mode tracking with per-keyword/domain opt-in, citation history and costs; new Geo-grid snapshot comparison with point-by-point changes and CSV export
