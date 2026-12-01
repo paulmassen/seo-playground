@@ -1,3 +1,6 @@
+[0.8.2]
+* Rank Tracker: queued standard checks no longer stop at the first result matching the tracked domain
+
 [0.8.1]
 * Geo-grid: snapshot navigation, local-pack table scrolling and the run dialog stay usable on smaller screens
 * Fix Rank Tracker table overflow on narrow viewports

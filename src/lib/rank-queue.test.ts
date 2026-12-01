@@ -74,6 +74,7 @@ describe('queueStandardRankChecksForProject', () => {
     vi.stubGlobal('fetch', vi.fn(async (...args: unknown[]) => {
       const init = args[1] as RequestInit;
       const body = JSON.parse(init.body as string) as unknown[];
+      for (const task of body) expect(task).not.toHaveProperty('stop_crawl_on_match');
       return new Response(JSON.stringify({
         status_code: 20000,
         tasks: body.map((_, index) => ({ id: `bulk-task-${crypto.randomUUID()}-${index}`, status_code: 20100, cost: 0.001 })),

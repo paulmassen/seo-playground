@@ -9,6 +9,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.8.2] — 2026-12-01
+
+### Fixed
+- **Rank Tracker** — queued standard checks now request the full configured search depth, even when the tracked domain appears early.
+
+---
+
 ## [0.8.1] — 2026-11-30
 
 ### Fixed

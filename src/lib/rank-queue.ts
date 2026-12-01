@@ -2,7 +2,6 @@ import {
   confirmRankTaskReservationForProject, failRankTaskReservationForProject, reserveRankTasksForProject,
   type RankTaskReservation, type TrackedKeyword,
 } from '@/lib/db';
-import { stopCrawlOnMatch } from '@/lib/rank-serp';
 
 interface TaskPostResponse {
   status_code?: number;
@@ -36,7 +35,6 @@ export async function queueStandardRankChecksForProject(
           language_name: keyword.language,
           depth,
           priority: 1,
-          stop_crawl_on_match: stopCrawlOnMatch(keyword.domain),
         }))),
         signal: AbortSignal.timeout(60_000),
       });
