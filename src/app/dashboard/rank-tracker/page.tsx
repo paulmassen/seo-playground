@@ -15,6 +15,7 @@ import {
   setAiModeAction, setDomainAiModeAction,
 } from './actions';
 import RankTrackerTable from './RankTrackerTable';
+import KeywordLayout from './KeywordLayout';
 import PendingButton from '@/components/PendingButton';
 import LocationPicker from '@/components/LocationPicker';
 import CopyMarkdownButton from '@/components/CopyMarkdownButton';
@@ -209,14 +210,12 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
 
       {/* ── Domain view ────────────────────────────────────────────────────── */}
       {activeDomain && (
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-
-          {/* Keywords table */}
-          <div className="xl:col-span-2">
-            {rows.length === 0 ? (
+        <KeywordLayout
+          table={
+            rows.length === 0 ? (
               <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-3xl p-12 text-center">
                 <p className="text-slate-500 dark:text-slate-400 font-semibold mb-1">No keywords for {activeDomain}</p>
-                <p className="text-slate-400 text-xs">Add some keywords using the form on the right.</p>
+                <p className="text-slate-400 text-xs">Add some keywords using the keyword form.</p>
               </div>
             ) : (
               <div id="results" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden">
@@ -269,11 +268,9 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
                   aiModeAction={setAiModeAction}
                 />
               </div>
-            )}
-          </div>
-
-          {/* Add keywords form */}
-          <div>
+            )
+          }
+          panel={
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sticky top-6">
               <h2 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-widest mb-1">Add Keywords</h2>
               <p className="text-[10px] text-slate-400 font-medium mb-5">for {activeDomain}</p>
@@ -325,8 +322,8 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
                 </PendingButton>
               </form>
             </div>
-          </div>
-        </div>
+          }
+        />
       )}
     </div>
   );
