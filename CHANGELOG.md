@@ -9,6 +9,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.8.3] — 2026-12-12
+
+### Added
+- **Bell: Google Reviews and Site Audit** — these long tasks now show while running and stay until opened, like Geo-grid, Rank Tracker and Review Velocity.
+- **Bell: "Mark all as read"** — clear every finished notification at once.
+
+### Changed
+- **Bell: one line per domain for Rank Tracker** — a scheduled run no longer adds one notification per keyword, and a keyword's newer check replaces its older notification.
+
+### Fixed
+- **Review Velocity, Google Reviews and Site Audit results are collected by the server** — they were only retrieved while the dashboard was open. The worker now collects them every minute, for every project.
+- **Completions are always announced** — Geo-grid runs collected by the worker never reached the bell, and the others disappeared after 45 seconds. Finished work now stays until opened or marked as read, which replaces the 45-second expiry added in 0.8.1.
+- **Scheduled Rank Tracker runs no longer repeat after a partial failure** — one rejected keyword re-queued, and re-billed, all the others every 5 minutes. Only a run that queued nothing is retried, for up to 6 hours; the same limit now really applies to Geo-grid schedules.
+- **Scheduled runs no longer wait for Prompt Tracker** — a long batch of scheduled prompts delayed the Geo-grid and Rank Tracker runs due in the meantime.
+- **Checks stuck "in progress"** — Rank Tracker and AI Mode checks interrupted by a restart are closed after 10 minutes instead of blocking their keyword, Geo-grid points rejected by DataForSEO no longer keep a run pending forever, and Google Reviews tasks that fail are marked as errors.
+
+---
+
 ## [0.8.2] — 2026-12-01
 
 ### Fixed

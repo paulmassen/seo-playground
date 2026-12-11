@@ -136,6 +136,7 @@ export async function postGridTasksQueue(
   const CHUNK = 100;
   const allTaskPoints: GridTaskPoint[] = [];
   let totalCost = 0;
+  let rejection: string | undefined;
 
   for (let i = 0; i < coords.length; i += CHUNK) {
     const chunk = coords.slice(i, i + CHUNK);
@@ -148,7 +149,7 @@ export async function postGridTasksQueue(
     }));
     // On failure, still return the chunks already posted: those tasks are billed, and
     // callers keep them as a partial run rather than losing them or posting them twice.
-    let data: { tasks?: Array<{ id?: string; status_code?: number; cost?: number }> };
+    let data: { status_message?: string; tasks?: Array<{ id?: string; status_code?: number; status_message?: string; cost?: number }> | null };
     try {
       const res = await fetch('https://api.dataforseo.com/v3/serp/google/local_finder/task_post', {
         method: 'POST',
@@ -161,17 +162,20 @@ export async function postGridTasksQueue(
     } catch (error) {
       return { taskPoints: allTaskPoints, cost: totalCost, error: error instanceof Error ? error.message : 'Could not reach DataForSEO.' };
     }
-    if (!data.tasks) return { taskPoints: allTaskPoints, cost: totalCost, error: 'Empty response from DataForSEO.' };
+    if (!data.tasks) return { taskPoints: allTaskPoints, cost: totalCost, error: data.status_message ?? 'Empty response from DataForSEO.' };
     data.tasks.forEach((task, j) => {
       const coord = chunk[j];
-      if (task.id) {
+      // Rejected tasks also carry an id, but they never produce a result.
+      if (task.id && task.status_code === 20100) {
         allTaskPoints.push({ task_id: task.id, row: coord.row, col: coord.col, lat: coord.lat, lng: coord.lng });
+      } else {
+        rejection ??= task.status_message ?? `DataForSEO status ${task.status_code ?? 'missing'}`;
       }
       totalCost += task.cost ?? 0;
     });
   }
 
-  return { taskPoints: allTaskPoints, cost: totalCost };
+  return { taskPoints: allTaskPoints, cost: totalCost, error: rejection };
 }
 
 export function stableGridId(

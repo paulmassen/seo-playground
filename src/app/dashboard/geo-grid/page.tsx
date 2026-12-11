@@ -5,7 +5,7 @@ import { unitToKm } from '@/lib/grid-preferences';
 import { DEFAULT_GRID_LAYOUT, gridLayoutFromParams, gridPointCount, type GridLayout } from '@/lib/grid-layout';
 import {
   getCurrentProject, getCredentials, getSetting, getGridHistory, getGridEntry,
-  getGridResults, getGridSeriesHistory, getGridSchedule, type GridSearchEntry, type GridPoint, type GridQueueMode,
+  getGridResults, getGridSeriesHistory, getGridSchedule, markGridRunSeen, type GridSearchEntry, type GridPoint, type GridQueueMode,
 } from '@/lib/db';
 import { visibilityTone } from '@/lib/grid-rank-scale';
 import { DEFAULT_GRID_DEPTH } from '@/lib/grid-pricing';
@@ -76,6 +76,14 @@ async function GeoGridPage({ searchParams }: { searchParams: Promise<SearchParam
     } else {
       gridResults = getGridResults(gridHistoryId);
       gridEntry = entry;
+      // Opening a finished run clears its bell notification.
+      markGridRunSeen(entry.id);
+      if (!gridResults) {
+        gridError = {
+          title: 'This run returned no results.',
+          detail: 'DataForSEO rejected every point. Check the keyword, language and account balance, then run the monitor again.',
+        };
+      }
     }
   } else if (params.keyword?.trim() && params.location_coordinate && params.grid_target) {
     // Legacy GET "run" URLs (bookmarks, old sidebar links) only prefill the form now.
@@ -171,6 +179,7 @@ async function GeoGridPage({ searchParams }: { searchParams: Promise<SearchParam
             <span>{gridBadge(entry)} · <LocalTime ts={entry.ts} /></span>
             {isPending
               ? <span className="font-bold text-amber-800 dark:text-amber-300">Processing</span>
+              : entry.status === 'error' ? <span className="font-bold text-red-700 dark:text-red-400">Failed</span>
               : entry.summary && <span className={`font-bold ${visibilityTone(entry.summary.ato).text}`}>{entry.summary.ato}%</span>}
           </p>
         </a>
@@ -241,7 +250,7 @@ async function GeoGridPage({ searchParams }: { searchParams: Promise<SearchParam
                           <span className="block text-xs text-slate-600 dark:text-slate-400">visibility</span>
                         </span>
                       ) : (
-                        <span className="shrink-0 text-xs font-bold text-amber-800 dark:text-amber-300">Processing</span>
+                        <span className={`shrink-0 text-xs font-bold ${entry.status === 'error' ? 'text-red-700 dark:text-red-400' : 'text-amber-800 dark:text-amber-300'}`}>{entry.status === 'error' ? 'Failed' : 'Processing'}</span>
                       )}
                     </a>
                   </li>

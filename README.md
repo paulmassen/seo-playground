@@ -6,6 +6,12 @@
 
 SEO Playground is actively evolving. Highlights of the latest releases:
 
+### v0.8.3 — 2026-12-12
+
+- ⚙️ **Results arrive with the dashboard closed** — the background worker now also collects Review Velocity, Google Reviews and Site Audit, for every project.
+- 🔔 **Clearer notification bell** — finished work stays until you open it or mark it as read, Rank Tracker checks are grouped by domain, and Google Reviews and Site Audit are included.
+- 💸 **No repeated Rank Tracker billing** — a scheduled run no longer restarts every 5 minutes when one keyword is rejected.
+
 ### v0.8.0 — 2026-11-17
 
 - 🔗 **Backlinks workspace** — filter live, lost or all links, group by domain or anchor, explore enriched link data and export the active view.
@@ -23,7 +29,7 @@ SEO Playground is actively evolving. Highlights of the latest releases:
 
 ### v0.6.3 — 2026-10-19
 
-- 🔔 **Unified task notifications** — the bell tracks Geo-grid, Review Velocity and Rank Tracker work across the dashboard, including completed checks until opened.
+- 🔔 **Unified task notifications** — the bell tracks Geo-grid, Rank Tracker, Review Velocity, Google Reviews and Site Audit work across the dashboard, including completed checks until opened.
 - 📐 **Consistent Geo-grid units** — miles/km preferences now apply wherever the shared Geo-grid form appears.
 - 🤝 **Support the project** — new DataForSEO users can choose the disclosed affiliate link during setup, at no extra cost.
 
@@ -247,7 +253,7 @@ API credentials and report identity are stored locally in `seo-playground.db` (S
 Schedules are configured from a Geo-grid timeline. The application always runs two lightweight processes:
 
 - the **web app**, which serves the dashboard;
-- the **Geo-grid worker**, which starts due snapshots and retrieves completed DataForSEO queue tasks.
+- the **Geo-grid worker**, which starts due Geo-grid, Rank Tracker and Prompt Tracker runs and retrieves completed DataForSEO tasks for every project, including Review Velocity, Google Reviews and Site Audit.
 
 This means scheduled checks work with no browser tab open and no external cron configuration. The worker makes one internal request per minute by default; it has negligible CPU usage between checks.
 

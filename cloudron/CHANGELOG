@@ -1,3 +1,9 @@
+[0.8.3]
+* Review Velocity, Google Reviews and Site Audit results are now collected in the background, without the dashboard being open
+* Notification bell: finished work stays until opened or marked as read, Rank Tracker checks are grouped by domain, Google Reviews and Site Audit are included
+* Fix scheduled Rank Tracker runs repeating, and being billed again, when one keyword was rejected
+* Fix checks stuck in progress after a restart or a rejected Geo-grid point, and scheduled runs delayed by Prompt Tracker
+
 [0.8.2]
 * Rank Tracker: queued standard checks no longer stop at the first result matching the tracked domain
 
