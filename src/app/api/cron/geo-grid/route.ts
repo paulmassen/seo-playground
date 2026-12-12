@@ -9,7 +9,7 @@ import { runPromptChecks } from '@/lib/prompt-tracker';
 import { postGridTasksQueue } from '@/app/dashboard/local-finder/grid-api';
 import { collectGridProgress } from '@/lib/grid-progress';
 import { collectRankProgress } from '@/lib/rank-progress';
-import { queueStandardRankChecksForProject } from '@/lib/rank-queue';
+import { queueRankChecksForProject } from '@/lib/rank-queue';
 import { collectReviewTasks } from '@/lib/review-velocity-tasks';
 import { collectGoogleReviews } from '@/lib/google-reviews-tasks';
 import { collectSiteAudits } from '@/lib/site-audit-tasks';
@@ -113,7 +113,7 @@ async function runPass(credentials: { login: string; pass: string }) {
   let aiModeScheduled = 0;
   for (const schedule of dueRankSchedules) {
     try {
-      const result = await queueStandardRankChecksForProject(
+      const result = await queueRankChecksForProject(
         schedule.projectId,
         getTrackedKeywordsForProject(schedule.projectId),
         credentials,

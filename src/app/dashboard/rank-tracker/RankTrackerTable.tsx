@@ -4,6 +4,7 @@ import { METRIC_HINTS } from '@/lib/metric-glossary';
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import type { TrackedKeyword, RankCheck, AiModeCheck } from '@/lib/db';
+import type { RankDepth } from '@/lib/rank-pricing';
 import KeywordRow from './KeywordRow';
 
 interface Row {
@@ -46,12 +47,13 @@ interface Props {
   hasCreds: boolean;
   pendingKeywordIds: number[];
   pendingAiModeIds: number[];
-  checkAction: (fd: FormData) => Promise<void>;
+  depth: RankDepth;
+  verify: boolean;
   removeAction: (fd: FormData) => Promise<void>;
   aiModeAction: (fd: FormData) => Promise<void>;
 }
 
-export default function RankTrackerTable({ rows, hasCreds, pendingKeywordIds, pendingAiModeIds, checkAction, removeAction, aiModeAction }: Props) {
+export default function RankTrackerTable({ rows, hasCreds, pendingKeywordIds, pendingAiModeIds, depth, verify, removeAction, aiModeAction }: Props) {
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
@@ -124,7 +126,8 @@ export default function RankTrackerTable({ rows, hasCreds, pendingKeywordIds, pe
               hasCreds={hasCreds}
               pending={pendingKeywordIds.includes(kw.id)}
               aiModePending={pendingAiModeIds.includes(kw.id)}
-              checkAction={checkAction}
+              depth={depth}
+              verify={verify}
               removeAction={removeAction}
               aiModeAction={aiModeAction}
             />

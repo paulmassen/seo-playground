@@ -231,7 +231,7 @@ export default function Sidebar({ initialCollapsed = [], initialFavorites = [], 
         )}
       </div>
 
-      <nav className="flex-1 min-h-0 overflow-y-auto scrollbar-thin px-3 py-3 space-y-1">
+      <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-1">
         {filtered.length === 0 && (
           <p className="px-3 text-xs text-slate-400">No tool matches &ldquo;{query.trim()}&rdquo;.</p>
         )}

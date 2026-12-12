@@ -42,7 +42,7 @@ function ProjectFields({ project, includeName = true }: { project?: Project; inc
       </div>
       <label className="space-y-1.5">
         <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Rank Tracker depth</span>
-        <select name="rank_tracker_depth" defaultValue={project?.rankTrackerDepth ?? '100'} className={inputClass}>
+        <select name="rank_tracker_depth" defaultValue={project?.rankTrackerDepth ?? '20'} className={inputClass}>
           {['10', '20', '50', '100'].map((depth) => <option key={depth} value={depth}>Top {depth}</option>)}
         </select>
       </label>

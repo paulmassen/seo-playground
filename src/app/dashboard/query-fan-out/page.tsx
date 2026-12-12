@@ -6,7 +6,7 @@ import {
   getFanOutHistory, saveFanOutSearch, getFanOutResults, getFanOutSeedSummary,
   type FanOutEntry,
 } from '@/lib/db';
-import { toLabsCountry } from '@/lib/geo-options';
+import { toLabsCountry, resolveLlmLocale } from '@/lib/geo-options';
 import { stableSearchId } from '@/lib/dedupe';
 import { callDataForSeoFirst } from '@/lib/dataforseo';
 import SearchForm from '@/components/SearchForm';
@@ -81,13 +81,7 @@ async function fetchFanOutMentions(
 
   const perSeed = await Promise.all(seeds.map(async (seed) => {
     const targetObj = { keyword: seed, search_filter: 'include', search_scope: ['fan_out_queries'], match_type: 'word_match' };
-    const body: Record<string, unknown> = { target: [targetObj], platform, limit };
-    // ChatGPT isn't geo/language-targeted like Google AI is — the API rejects location_name/
-    // language_name outright when platform is chat_gpt, so only send them for google.
-    if (platform === 'google') {
-      body.location_name = location;
-      body.language_name = language;
-    }
+    const body = { target: [targetObj], platform, location_name: location, language_name: language, limit };
 
     const { result, cost, error } = await callDataForSeoFirst<{ items?: MentionItem[] }>(
       'ai_optimization/llm_mentions/search/live', body, creds,
@@ -191,12 +185,8 @@ async function QueryFanOutPage({ searchParams }: { searchParams: Promise<SearchP
 
   const seedsRaw = params.seeds?.trim() ?? '';
   const platform = ['google', 'chat_gpt'].includes(params.platform ?? '') ? params.platform! : 'google';
-  // Per DataForSEO's docs, ChatGPT mentions are available for United States / English only — force
-  // both rather than letting the picker desync the AI-volume lookup from the market the fan-out
-  // queries actually came from (and so identical ChatGPT searches share one cache entry regardless
-  // of what location/language happened to be selected).
-  const location = platform === 'chat_gpt' ? 'United States' : (params.location ?? defaultLocation);
-  const language = platform === 'chat_gpt' ? 'English' : (params.language ?? defaultLanguage);
+  // One market for both stages, so the AI volumes match the country the fan-out queries came from.
+  const { location, language } = resolveLlmLocale(platform, params.location ?? defaultLocation, params.language ?? defaultLanguage);
   const limit = Math.min(Math.max(parseInt(params.limit ?? '20', 10) || 20, 1), 100);
 
   let items: FanOutQueryItem[] = [];

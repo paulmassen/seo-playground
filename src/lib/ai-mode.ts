@@ -5,9 +5,6 @@ import {
 } from '@/lib/db';
 import { rankHost } from '@/lib/rank-serp';
 
-/** DataForSEO price of one Google AI Mode SERP in the Standard queue (normal priority), in USD. */
-export const AI_MODE_STANDARD_COST = 0.0012;
-
 interface AiModeReference { domain?: string | null; url?: string | null; title?: string | null; source?: string | null }
 
 interface AiModeItem {

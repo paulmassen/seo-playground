@@ -193,7 +193,7 @@ async function ContentParsingPage({ searchParams }: { searchParams: Promise<Sear
                 <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">Content structure</h2>
                 <span className="text-[11px] text-slate-400">{blocks.length} blocks</span>
               </div>
-              <div className="p-6 max-h-[600px] overflow-y-auto scrollbar-thin">
+              <div className="p-6 max-h-[600px] overflow-y-auto">
                 {blocks.map((block, i) => {
                   const style = BLOCK_STYLES[block.type ?? ''];
                   if (!style || !block.content) return null;

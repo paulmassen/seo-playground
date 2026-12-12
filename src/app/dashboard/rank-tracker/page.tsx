@@ -4,16 +4,18 @@ export const dynamic = 'force-dynamic';
 import {
   getCredentials, getTrackedKeywords, getRankHistory, getLatestRankCheck,
   getSetting, getTargetDomains, getPendingRankTasks, getRankTrackerSchedule,
-  getAiModeHistory, getPendingAiModeKeywordIds,
+  getAiModeHistory, getPendingAiModeKeywordIds, isGoogleVerificationEnabled,
 } from '@/lib/db';
-import { AI_MODE_STANDARD_COST } from '@/lib/ai-mode';
+import { AI_MODE_STANDARD_COST, parseRankDepth } from '@/lib/rank-pricing';
 import { formatUsd } from '@/lib/grid-pricing';
+import { isSuspectRankCheck, VERIFY_STANDARD_COST } from '@/lib/google-verification';
 import { LANGUAGES } from '@/lib/geo-options';
 import {
-  addKeywordAction, removeKeywordAction, checkOneAction, checkAllAction,
-  saveDepthAction, addDomainAction, removeDomainAction, checkDomainAction, saveRankScheduleAction,
-  setAiModeAction, setDomainAiModeAction,
+  addKeywordAction, removeKeywordAction,
+  addDomainAction, removeDomainAction, saveRankScheduleAction,
+  setAiModeAction, setDomainAiModeAction, setVerificationAction,
 } from './actions';
+import RankCheckButton from './RankCheckButton';
 import RankTrackerTable from './RankTrackerTable';
 import KeywordLayout from './KeywordLayout';
 import PendingButton from '@/components/PendingButton';
@@ -36,7 +38,7 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
   const creds = getCredentials();
   const defaultLocation = getSetting('default_location') ?? 'France';
   const defaultLanguage = getSetting('default_language') ?? 'French';
-  const rankDepth = getSetting('rank_tracker_depth') ?? '20';
+  const rankDepth = parseRankDepth(getSetting('rank_tracker_depth'));
 
   // Merge target_domains table with unique domains from tracked keywords
   const savedDomains = getTargetDomains();
@@ -45,7 +47,11 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
   const rankSchedule = getRankTrackerSchedule();
   const pendingKeywordIds = pendingRankTasks.map((task) => task.keywordId);
   const pendingAiModeIds = getPendingAiModeKeywordIds();
-  const aiModeCount = allKeywords.filter((k) => k.aiMode).length;
+  // Only what a new run would queue and bill: keywords already waiting for a result are skipped.
+  const checkCounts = (list: typeof allKeywords) => ({
+    keywordCount: list.filter((k) => !pendingKeywordIds.includes(k.id)).length,
+    aiModeCount: list.filter((k) => k.aiMode && !pendingAiModeIds.includes(k.id)).length,
+  });
   const kwDomains = [...new Set(allKeywords.map((k) => k.domain))];
   const domains = [...new Set([...savedDomains, ...kwDomains])];
 
@@ -63,6 +69,8 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
     const aiModeHistory = getAiModeHistory(kw.id, 30);
     return { kw, history, latest, previous, aiModeHistory };
   });
+  const verifyResults = isGoogleVerificationEnabled();
+  const suspectCount = rows.filter(({ latest }) => latest && isSuspectRankCheck(latest.date)).length;
   const domainAiModeCount = keywords.filter((k) => k.aiMode).length;
 
   const csvData = rows.map(({ kw, latest, previous, aiModeHistory }) => ({
@@ -102,39 +110,43 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <RankTrackerQueueStatus count={pendingRankTasks.length} />
-          <form action={saveDepthAction} className="flex items-center gap-2">
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest whitespace-nowrap">Top</label>
-            <select
-              name="rank_tracker_depth"
-              defaultValue={rankDepth}
-              className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none"
-            >
-              {['10', '20', '50', '100'].map((v) => (
-                <option key={v} value={v}>{v}</option>
-              ))}
-            </select>
-            <button type="submit" className="px-3 py-2 text-[9px] font-black uppercase tracking-widest rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all">
-              Save
-            </button>
-          </form>
-
           {allKeywords.length > 0 && creds && (
-            <form action={checkAllAction}>
-              <input type="hidden" name="domain" value={activeDomain ?? ''} />
-              <PendingButton
-                type="submit"
-                className="px-5 py-3 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-700 transition-all shadow-xl shadow-slate-200 dark:shadow-none"
-                pendingClassName="px-5 py-3 bg-slate-400 text-white text-[10px] font-black uppercase tracking-widest rounded-xl shadow-xl shadow-slate-200 dark:shadow-none cursor-not-allowed"
-                pendingChildren={`Queuing ${allKeywords.length}…`}
-              >
-                Queue All ({allKeywords.length}{aiModeCount > 0 ? ` + ${aiModeCount} AI Mode` : ''})
-              </PendingButton>
-            </form>
+            <RankCheckButton
+              scope={{}}
+              subject={`All ${domains.length === 1 ? 'keywords' : 'domains'}`}
+              {...checkCounts(allKeywords)}
+              depth={rankDepth}
+              verify={verifyResults}
+              className="px-5 py-3 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-700 transition-all shadow-xl shadow-slate-200 dark:shadow-none disabled:cursor-not-allowed disabled:bg-slate-400"
+            >
+              Queue all
+            </RankCheckButton>
           )}
         </div>
       </div>
 
       <RankTrackerScheduleControl schedule={rankSchedule} saveAction={saveRankScheduleAction} />
+
+      <form action={setVerificationAction} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 pb-4 dark:border-slate-800">
+        <div className="mr-auto max-w-3xl">
+          <div className="flex items-center gap-2">
+            <span className={`h-2 w-2 rounded-full ${verifyResults ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`} aria-hidden="true" />
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-300">Result verification {verifyResults ? 'on' : 'off'}</span>
+          </div>
+          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            Google sometimes returns unrelated results to automated checks. DataForSEO can detect and replace them for about {formatUsd(VERIFY_STANDARD_COST)} more per keyword per check. Applies to every project and to SERP Checker.
+          </p>
+        </div>
+        <input type="hidden" name="enabled" value={verifyResults ? '0' : '1'} />
+        <PendingButton
+          type="submit"
+          className="rounded-lg bg-slate-100 px-3 py-1.5 text-[9px] font-black uppercase tracking-widest text-slate-600 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+          pendingClassName="rounded-lg bg-slate-100 px-3 py-1.5 text-[9px] font-black uppercase tracking-widest text-slate-400 dark:bg-slate-800"
+          pendingChildren="Saving…"
+        >
+          {verifyResults ? 'Turn off' : 'Turn on'}
+        </PendingButton>
+      </form>
 
       {!creds && (
         <div className="bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 text-amber-700 dark:text-amber-400 rounded-2xl px-6 py-4 text-sm font-medium">
@@ -206,6 +218,13 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
         </div>
       )}
 
+      {suspectCount > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 rounded-2xl px-5 py-3.5 text-sm">
+          <span className="font-bold">{suspectCount} keyword{suspectCount !== 1 ? 's' : ''} to check again.</span>
+          {' '}The latest position dates from 26 September to 15 October 2026, when Google often returned wrong results to automated checks. It may be wrong, including “Not found”.
+        </div>
+      )}
+
       {/* ── Domain view ────────────────────────────────────────────────────── */}
       {activeDomain && (
         <KeywordLayout
@@ -222,20 +241,19 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
                     {activeDomain} — {rows.length} keyword{rows.length !== 1 ? 's' : ''}
                   </span>
                   <div className="flex items-center gap-3">
-                    <span className="text-[10px] text-slate-300 dark:text-slate-600 hidden sm:block">Click a row to see history</span>
+                    <span className="text-[10px] text-slate-300 dark:text-slate-600 hidden 2xl:block">Click a row to see history</span>
                     <CopyMarkdownButton data={csvData} columns={csvColumns} />
                     {creds && (
-                      <form action={checkDomainAction}>
-                        <input type="hidden" name="domain" value={activeDomain} />
-                        <PendingButton
-                          type="submit"
-                          className="px-3 py-1.5 bg-blue-600 text-white text-[9px] font-black uppercase tracking-widest rounded-lg hover:bg-blue-700 transition-all shadow-md shadow-blue-100 dark:shadow-none"
-                          pendingClassName="px-3 py-1.5 bg-blue-300 text-white text-[9px] font-black uppercase tracking-widest rounded-lg cursor-not-allowed"
-                          pendingChildren={`Queuing ${rows.length}…`}
-                        >
-                          Queue {rows.length}{domainAiModeCount > 0 ? ` + ${domainAiModeCount} AI` : ''}
-                        </PendingButton>
-                      </form>
+                      <RankCheckButton
+                        scope={{ domain: activeDomain }}
+                        subject={activeDomain}
+                        {...checkCounts(keywords)}
+                        depth={rankDepth}
+                        verify={verifyResults}
+                        className="px-3 py-1.5 bg-blue-600 text-white text-[9px] font-black uppercase tracking-widest rounded-lg hover:bg-blue-700 transition-all shadow-md shadow-blue-100 dark:shadow-none disabled:cursor-not-allowed disabled:bg-blue-300"
+                      >
+                        Queue
+                      </RankCheckButton>
                     )}
                   </div>
                 </div>
@@ -261,7 +279,8 @@ async function RankTrackerPage({ searchParams }: { searchParams: Promise<SearchP
                   hasCreds={!!creds}
                   pendingKeywordIds={pendingKeywordIds}
                   pendingAiModeIds={pendingAiModeIds}
-                  checkAction={checkOneAction}
+                  depth={rankDepth}
+                  verify={verifyResults}
                   removeAction={removeKeywordAction}
                   aiModeAction={setAiModeAction}
                 />

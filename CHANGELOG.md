@@ -9,6 +9,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.8.5] — 2026-12-12
+
+### Added
+- **ChatGPT data beyond the United States** — AI Visibility, AI Optimization and Query Fan-Out now cover ChatGPT in 13 countries, including France, Germany, Spain, the United Kingdom and Canada. They start from the project's country when it is available.
+- **Result verification for Rank Tracker and SERP Checker** — Google sometimes returns unrelated results to automated checks. DataForSEO now detects and replaces them, for about $0.0006 more per Rank Tracker keyword and $0.002 more per SERP Checker search. It is **on by default** and can be turned off in Rank Tracker for every project. DataForSEO turns it on, and bills it, by default from 21 December 2026; your choice here takes precedence.
+- **Rank Tracker: choose depth and speed before paying** — Queue and ↻ now open a dialog with the depth (Top 10 to 100), the speed (Standard, or Priority in about 1–2 minutes for twice the price) and the estimated cost. Depth is saved for the project and shown on the button; Priority only applies to that check, so daily tracking stays in Standard.
+- **Warning on older rank checks** — positions checked from 26 September to 15 October 2026, when Google returned the most wrong results, are marked as possibly wrong.
+
+### Changed
+- **“Not in top 20” instead of “Not found”** — Rank Tracker saves the depth of every new check and says how far it looked. The Dashboard no longer reports a drop or a gain when one of the two checks did not look deep enough to tell.
+- **New projects check the top 20** — instead of the top 100, for about a third of the price. Existing projects keep their depth.
+- **Historical Rank: position chart at real scale** — the coloured areas now follow the number of ranked keywords each month instead of always filling the full height.
+- **Slim scrollbars everywhere** — pages, tables, menus and panels now share the sidebar's scrollbar style, in light and dark themes.
+- **AI Visibility history shows the market** — saved searches keep their country and language, and reopen on the right platform.
+- **Live checks can take longer** — SERP Checker, Local Finder and Live Geo-grids that look for a name or website wait up to about 40 seconds more to resolve Google redirect links. Geo-grids targeting a listing picked from the map search are not slowed down.
+
+### Fixed
+- **Missing websites in Live and Priority local results** — Google hides some links behind redirects, so a Geo-grid looking for a website could miss its listing. These links are now resolved, at no extra cost.
+
+---
+
 ## [0.8.4] — 2026-12-12
 
 ### Added

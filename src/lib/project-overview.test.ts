@@ -4,7 +4,7 @@ import { cleanLabel, getRankSummary, getRecentSavedResults, summarizeRanks, type
 
 const kw = (over: Partial<KeywordSnapshot>): KeywordSnapshot => ({
   id: 1, keyword: 'k', domain: 'example.com', location: 'France', date: '2026-10-10',
-  position: null, previousPosition: null, hasPrevious: false, aiOverview: null, ...over,
+  position: null, previousPosition: null, hasPrevious: false, depth: null, previousDepth: null, aiOverview: null, ...over,
 });
 
 describe('summarizeRanks', () => {
@@ -27,6 +27,16 @@ describe('summarizeRanks', () => {
     expect(s.declined).toBe(1);
     expect(s.movers.map((m) => m.keyword)).toEqual(['lost', 'up']);
   });
+
+  it('does not report a move when one check did not look as deep as the other position', () => {
+    const s = summarizeRanks([
+      kw({ keyword: 'shallower', position: null, depth: 20, previousPosition: 45, previousDepth: 100, hasPrevious: true }),
+      kw({ keyword: 'deeper', position: 45, depth: 100, previousPosition: null, previousDepth: 20, hasPrevious: true }),
+      kw({ keyword: 'really lost', position: null, depth: 20, previousPosition: 12, previousDepth: 100, hasPrevious: true }),
+    ]);
+    expect(s.movers.map((m) => m.keyword)).toEqual(['really lost']);
+    expect(s).toMatchObject({ improved: 0, declined: 1 });
+  });
 });
 
 describe('queries', () => {
@@ -34,7 +44,7 @@ describe('queries', () => {
     const db = new Database(':memory:');
     db.exec(`
       CREATE TABLE tracked_keywords (id INTEGER PRIMARY KEY, keyword TEXT, domain TEXT, location TEXT, language TEXT, created_at INTEGER);
-      CREATE TABLE rank_checks (id INTEGER PRIMARY KEY, keyword_id INTEGER, checked_at INTEGER, date TEXT, position INTEGER, ai_overview INTEGER);
+      CREATE TABLE rank_checks (id INTEGER PRIMARY KEY, keyword_id INTEGER, checked_at INTEGER, date TEXT, position INTEGER, ai_overview INTEGER, depth INTEGER);
       INSERT INTO tracked_keywords VALUES (1, 'a', 'x.com', 'FR', 'fr', 0), (2, 'b', 'x.com', 'FR', 'fr', 0);
       INSERT INTO rank_checks (keyword_id, checked_at, date, position, ai_overview) VALUES
         (1, 0, '2026-10-01', 9, NULL), (1, 0, '2026-10-02', 4, 1), (1, 0, '2026-09-30', 20, NULL);

@@ -1,8 +1,9 @@
 import type { GridPoint, GridLocalItem, GridTaskPoint } from '@/lib/db';
-import { matchesGridTarget } from '@/lib/grid-target';
+import { matchesGridTarget, parseTargetCid } from '@/lib/grid-target';
+import { RESOLVE_GOTO_TIMEOUT_MS } from '@/lib/google-verification';
 import { DEFAULT_GRID_LAYOUT, generateGridCoords, gridLayoutKey, type GridLayout } from '@/lib/grid-layout';
 import { organicLocalPack } from '@/lib/grid-local-pack';
-import { LEGACY_GRID_DEPTH, type GridDepth } from '@/lib/grid-pricing';
+import { LEGACY_GRID_DEPTH, liveGridPace, type GridDepth } from '@/lib/grid-pricing';
 
 export interface LocalPackItem {
   type: string;
@@ -36,7 +37,7 @@ async function mapWithConcurrency<T, R>(
 }
 
 async function requestGridPoint(
-  keyword: string, lat: number, lng: number, language: string, auth: string, depth: GridDepth,
+  keyword: string, lat: number, lng: number, language: string, auth: string, depth: GridDepth, resolveUrls: boolean,
 ): Promise<{ items: LocalPackItem[]; cost: number; error?: string }> {
   let res: Response;
   try {
@@ -48,8 +49,9 @@ async function requestGridPoint(
         location_coordinate: `${lat.toFixed(6)},${lng.toFixed(6)}`,
         language_name: language,
         depth,
+        resolve_goto_urls: resolveUrls,
       }]),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(resolveUrls ? RESOLVE_GOTO_TIMEOUT_MS : 45_000),
     });
   } catch (e) {
     return { items: [], cost: 0, error: e instanceof Error ? e.name : 'fetch failed' };
@@ -68,11 +70,12 @@ async function requestGridPoint(
 
 export async function fetchOneGridPoint(
   keyword: string, lat: number, lng: number, language: string, auth: string, depth: GridDepth = LEGACY_GRID_DEPTH,
+  resolveUrls = true,
 ): Promise<{ items: LocalPackItem[]; cost: number }> {
-  let result = await requestGridPoint(keyword, lat, lng, language, auth, depth);
+  let result = await requestGridPoint(keyword, lat, lng, language, auth, depth, resolveUrls);
   if (result.error) {
     // Transient failures (timeouts, rate limiting) are common under concurrent load; retry once.
-    result = await requestGridPoint(keyword, lat, lng, language, auth, depth);
+    result = await requestGridPoint(keyword, lat, lng, language, auth, depth, resolveUrls);
   }
   return { items: result.items, cost: result.cost };
 }
@@ -90,10 +93,13 @@ export async function fetchGridSearch(
   const coords = generateGridCoords(centerLat, centerLng, gridSize, spacingKm, layout);
   const auth = btoa(`${login}:${pass}`);
 
+  // Live leaves about half of Google's redirect URLs unresolved, which hides the website of a listing.
+  // A target picked from Google Maps is matched by its CID, so it skips the slower resolution.
+  const resolveUrls = parseTargetCid(target) === null;
   const pointResults = await mapWithConcurrency(
-    coords, 6,
+    coords, liveGridPace(resolveUrls).concurrency,
     async ({ row, col, lat, lng }) => {
-      const { items: rawItems, cost } = await fetchOneGridPoint(keyword, lat, lng, language, auth, depth);
+      const { items: rawItems, cost } = await fetchOneGridPoint(keyword, lat, lng, language, auth, depth, resolveUrls);
 
       const isTarget = (item: LocalPackItem) => matchesGridTarget(target, item);
 
@@ -146,6 +152,8 @@ export async function postGridTasksQueue(
       language_name: language,
       depth,
       priority,
+      // Standard tasks resolve Google's redirect URLs by themselves; Priority tasks only when asked.
+      ...(priority === 2 && { resolve_goto_urls: true }),
     }));
     // On failure, still return the chunks already posted: those tasks are billed, and
     // callers keep them as a partial run rather than losing them or posting them twice.

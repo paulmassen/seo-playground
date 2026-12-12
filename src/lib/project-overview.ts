@@ -16,6 +16,9 @@ export interface KeywordSnapshot {
   previousPosition: number | null;
   /** Whether a previous check exists, so a null previousPosition means "not ranked" rather than "no data". */
   hasPrevious: boolean;
+  /** Results requested by each check; null for checks made before this was saved. */
+  depth: number | null;
+  previousDepth: number | null;
   aiOverview: boolean | null;
 }
 
@@ -24,6 +27,8 @@ export interface RankMover {
   domain: string;
   position: number | null;
   previousPosition: number | null;
+  depth: number | null;
+  previousDepth: number | null;
   /** Positive = moved up. Entering or leaving the results counts as the distance to depth 100. */
   change: number;
 }
@@ -51,6 +56,11 @@ export interface RankSummary {
 
 const OUT_OF_RESULTS = 101;
 
+/** #45 then "not in top 20" says nothing about the position: the second check did not look that far. */
+function isBeyondDepth(position: number | null, otherPosition: number | null, otherDepth: number | null): boolean {
+  return otherPosition === null && position !== null && otherDepth !== null && position > otherDepth;
+}
+
 export function summarizeRanks(rows: KeywordSnapshot[], moverLimit = 5): RankSummary {
   const checked = rows.filter((r) => r.date !== null);
   const positions = checked.map((r) => r.position).filter((p): p is number => p !== null);
@@ -59,9 +69,10 @@ export function summarizeRanks(rows: KeywordSnapshot[], moverLimit = 5): RankSum
   let declined = 0;
   for (const r of checked) {
     if (!r.hasPrevious || r.position === r.previousPosition) continue;
+    if (isBeyondDepth(r.previousPosition, r.position, r.depth) || isBeyondDepth(r.position, r.previousPosition, r.previousDepth)) continue;
     const change = (r.previousPosition ?? OUT_OF_RESULTS) - (r.position ?? OUT_OF_RESULTS);
     if (change > 0) improved++; else declined++;
-    movers.push({ keyword: r.keyword, domain: r.domain, position: r.position, previousPosition: r.previousPosition, change });
+    movers.push({ keyword: r.keyword, domain: r.domain, position: r.position, previousPosition: r.previousPosition, depth: r.depth, previousDepth: r.previousDepth, change });
   }
   movers.sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.keyword.localeCompare(b.keyword));
   const withAio = checked.filter((r) => r.aiOverview !== null);
@@ -89,22 +100,23 @@ export function summarizeRanks(rows: KeywordSnapshot[], moverLimit = 5): RankSum
 export function getRankSummary(db: Database.Database = getProjectDataDb()): RankSummary {
   const rows = db.prepare(`
     WITH ordered AS (
-      SELECT keyword_id, date, position, ai_overview,
+      SELECT keyword_id, date, position, ai_overview, depth,
         ROW_NUMBER() OVER (PARTITION BY keyword_id ORDER BY date DESC, id DESC) AS rn
       FROM rank_checks
     )
     SELECT k.id, k.keyword, k.domain, k.location,
-      l.date, l.position, l.ai_overview, p.position AS prev_position, p.date AS prev_date
+      l.date, l.position, l.ai_overview, l.depth, p.position AS prev_position, p.date AS prev_date, p.depth AS prev_depth
     FROM tracked_keywords k
     LEFT JOIN ordered l ON l.keyword_id = k.id AND l.rn = 1
     LEFT JOIN ordered p ON p.keyword_id = k.id AND p.rn = 2
   `).all() as Array<{
     id: number; keyword: string; domain: string; location: string; date: string | null; position: number | null;
     ai_overview: number | null; prev_position: number | null; prev_date: string | null;
+    depth: number | null; prev_depth: number | null;
   }>;
   return summarizeRanks(rows.map((r) => ({
     id: r.id, keyword: r.keyword, domain: r.domain, location: r.location, date: r.date, position: r.position,
-    previousPosition: r.prev_position, hasPrevious: r.prev_date !== null,
+    previousPosition: r.prev_position, hasPrevious: r.prev_date !== null, depth: r.depth, previousDepth: r.prev_depth,
     aiOverview: r.ai_overview === null ? null : r.ai_overview === 1,
   })));
 }

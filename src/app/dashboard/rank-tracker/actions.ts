@@ -3,7 +3,7 @@
 import { runWithCurrentProject } from '@/lib/db';
 
 import {
-  getCredentials, getTrackedKeywords, addTrackedKeyword,
+  getCredentials, getTrackedKeywords, addTrackedKeyword, setGoogleVerificationEnabled,
   removeTrackedKeyword, getSetting, setSetting,
   addTargetDomain, removeTargetDomain, getCurrentProject,
   saveRankTrackerSchedule, deleteRankTrackerSchedule, getRankTopResultsHistory,
@@ -12,27 +12,44 @@ import {
 } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { queueStandardRankChecksForProject } from '@/lib/rank-queue';
+import { parseRankDepth } from '@/lib/rank-pricing';
+import { queueRankChecksForProject } from '@/lib/rank-queue';
 import { queueAiModeChecksForProject } from '@/lib/ai-mode';
 
-type KeywordInput = { id: number; keyword: string; domain: string; location: string; language: string; aiMode?: boolean };
+export type StartCheckResult = { error: string } | null;
 
-/** Queues the organic check of each keyword, plus a Google AI Mode check for keywords that opted in. */
-async function queueStandardRankChecks(keywords: KeywordInput[]) {
-  const creds = getCredentials();
-  if (!creds || keywords.length === 0) return;
-  const depth = parseInt(getSetting('rank_tracker_depth') ?? '20', 10);
-  const projectId = getCurrentProject().id;
-  await queueStandardRankChecksForProject(projectId, keywords, creds, depth);
-  const aiKeywords = keywords.filter((keyword) => keyword.aiMode);
-  if (aiKeywords.length > 0) await queueAiModeChecksForProject(projectId, aiKeywords, creds);
+/**
+ * Starts the paid checks confirmed in the dialog: one keyword (`id`), one domain (`domain`), or the
+ * whole project. The depth is saved for the project, so daily tracking uses it too; the speed only
+ * applies to this run. Keywords that opted in also get a Google AI Mode check, always Standard.
+ */
+export async function startCheckAction(formData: FormData): Promise<StartCheckResult> {
+  return runWithCurrentProject(async () => {
+    const credentials = getCredentials();
+    if (!credentials) return { error: 'Configure your DataForSEO credentials in Settings first.' };
+    const id = Number(formData.get('id'));
+    const domain = String(formData.get('domain') ?? '').trim();
+    const keywords = getTrackedKeywords().filter((keyword) => (id ? keyword.id === id : !domain || keyword.domain === domain));
+    if (keywords.length === 0) return { error: 'There is no keyword to check.' };
+
+    const depth = parseRankDepth(formData.get('depth'), parseRankDepth(getSetting('rank_tracker_depth')));
+    setSetting('rank_tracker_depth', String(depth));
+    const projectId = getCurrentProject().id;
+    const result = await queueRankChecksForProject(projectId, keywords, credentials, depth, formData.get('speed') === 'priority' ? 'priority' : 'standard');
+    if (result.failed && result.queued === 0) {
+      revalidatePath('/dashboard/rank-tracker');
+      return { error: 'DataForSEO did not accept the checks. Open the notification bell for details.' };
+    }
+    const aiKeywords = keywords.filter((keyword) => keyword.aiMode);
+    if (aiKeywords.length > 0) await queueAiModeChecksForProject(projectId, aiKeywords, credentials);
+    revalidatePath('/dashboard/rank-tracker');
+    return null;
+  });
 }
 
-export async function saveDepthAction(formData: FormData) {
+export async function setVerificationAction(formData: FormData) {
   return runWithCurrentProject(async () => {
-    const depth = formData.get('rank_tracker_depth') as string;
-    const valid = ['10', '20', '50', '100'];
-    if (valid.includes(depth)) setSetting('rank_tracker_depth', depth);
+    setGoogleVerificationEnabled(formData.get('enabled') === '1');
     revalidatePath('/dashboard/rank-tracker');
   });
 }
@@ -97,39 +114,6 @@ export async function removeKeywordAction(formData: FormData) {
     if (!id) return;
     removeTrackedKeyword(id);
     revalidatePath('/dashboard/rank-tracker');
-  });
-}
-
-export async function checkOneAction(formData: FormData) {
-  return runWithCurrentProject(async () => {
-    const id = Number(formData.get('id'));
-    const keyword = formData.get('keyword') as string;
-    const domain = formData.get('domain') as string;
-    const location = formData.get('location') as string;
-    const language = formData.get('language') as string;
-    if (!id || !keyword || !domain) return;
-    const aiMode = getTrackedKeywords().find((k) => k.id === id)?.aiMode ?? false;
-    await queueStandardRankChecks([{ id, keyword, domain, location, language, aiMode }]);
-    revalidatePath('/dashboard/rank-tracker');
-  });
-}
-
-export async function checkAllAction(formData: FormData) {
-  return runWithCurrentProject(async () => {
-    const domain = (formData.get('domain') as string | null)?.trim() ?? '';
-    const keywords = getTrackedKeywords();
-    await queueStandardRankChecks(keywords);
-    redirect(domain ? `/dashboard/rank-tracker?domain=${encodeURIComponent(domain)}` : '/dashboard/rank-tracker');
-  });
-}
-
-export async function checkDomainAction(formData: FormData) {
-  return runWithCurrentProject(async () => {
-    const domain = formData.get('domain') as string;
-    if (!domain) return;
-    const keywords = getTrackedKeywords().filter((k) => k.domain === domain);
-    await queueStandardRankChecks(keywords);
-    redirect(`/dashboard/rank-tracker?domain=${encodeURIComponent(domain)}`);
   });
 }
 

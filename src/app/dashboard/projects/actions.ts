@@ -11,7 +11,7 @@ function projectInput(formData: FormData) {
     defaultLocation: String(formData.get('default_location') ?? ''),
     defaultLanguage: String(formData.get('default_language') ?? ''),
     defaultCoordinates: String(formData.get('default_coordinates') ?? ''),
-    rankTrackerDepth: String(formData.get('rank_tracker_depth') ?? '100'),
+    rankTrackerDepth: String(formData.get('rank_tracker_depth') ?? ''),
   };
 }
 

@@ -113,7 +113,7 @@ function getControlDb(): Database.Database {
       default_location TEXT NOT NULL DEFAULT '',
       default_language TEXT NOT NULL DEFAULT '',
       default_coordinates TEXT NOT NULL DEFAULT '',
-      rank_tracker_depth TEXT NOT NULL DEFAULT '100',
+      rank_tracker_depth TEXT NOT NULL DEFAULT '20',
       created_at INTEGER NOT NULL
     );
   `);
@@ -128,7 +128,7 @@ function getControlDb(): Database.Database {
     db.prepare(`INSERT INTO projects
       (id, name, domain, default_location, default_language, default_coordinates, rank_tracker_depth, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run('default', 'Default Project', domain, legacy.default_location ?? '', legacy.default_language ?? '', legacy.default_coordinates ?? '', legacy.rank_tracker_depth ?? '100', now);
+      .run('default', 'Default Project', domain, legacy.default_location ?? '', legacy.default_language ?? '', legacy.default_coordinates ?? '', legacy.rank_tracker_depth ?? '20', now);
     db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run('active_project_id', 'default');
     for (const key of ['dfs-login', 'dfs-pass']) {
       if (legacy[key]) db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run(key, legacy[key]);
@@ -195,7 +195,7 @@ export function createProject(input: Pick<Project, 'name' | 'domain' | 'defaultL
     getControlDb().prepare(`INSERT INTO projects
       (id, name, domain, default_location, default_language, default_coordinates, rank_tracker_depth, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, name, domain, input.defaultLocation.trim(), input.defaultLanguage.trim(), input.defaultCoordinates.trim(), input.rankTrackerDepth || '100', Date.now());
+      .run(id, name, domain, input.defaultLocation.trim(), input.defaultLanguage.trim(), input.defaultCoordinates.trim(), input.rankTrackerDepth || '20', Date.now());
   } catch (error) {
     if (error instanceof Error && /UNIQUE constraint failed: projects\.domain/.test(error.message)) {
       throw new Error('A project already exists for this domain.');
@@ -212,9 +212,10 @@ export function updateProject(id: string, input: Pick<Project, 'name' | 'domain'
   if (!domain) throw new Error('A domain is required.');
   try {
     const result = getControlDb().prepare(`UPDATE projects SET
-      name = ?, domain = ?, default_location = ?, default_language = ?, default_coordinates = ?, rank_tracker_depth = ?
+      name = ?, domain = ?, default_location = ?, default_language = ?, default_coordinates = ?,
+      rank_tracker_depth = COALESCE(NULLIF(?, ''), rank_tracker_depth)
       WHERE id = ?`)
-      .run(name, domain, input.defaultLocation.trim(), input.defaultLanguage.trim(), input.defaultCoordinates.trim(), input.rankTrackerDepth || '100', id);
+      .run(name, domain, input.defaultLocation.trim(), input.defaultLanguage.trim(), input.defaultCoordinates.trim(), input.rankTrackerDepth, id);
     if (result.changes === 0) throw new Error('Project not found.');
   } catch (error) {
     if (error instanceof Error && /UNIQUE constraint failed: projects\.domain/.test(error.message)) {
@@ -980,6 +981,9 @@ function initSchema(db: Database.Database) {
   addColumnIfMissing(db, 'reviews_tasks', 'ADD COLUMN meta TEXT');
   addColumnIfMissing(db, 'rank_checks', 'ADD COLUMN ai_overview INTEGER');
   addColumnIfMissing(db, 'rank_checks', 'ADD COLUMN top_results TEXT');
+  // Results requested. Unknown (NULL) for checks made before 0.8.5.
+  addColumnIfMissing(db, 'rank_checks', 'ADD COLUMN depth INTEGER');
+  addColumnIfMissing(db, 'rank_tasks', 'ADD COLUMN depth INTEGER');
   // Google AI Mode is an opt-in, separately billed check per keyword. 0 = organic only.
   addColumnIfMissing(db, 'tracked_keywords', 'ADD COLUMN ai_mode INTEGER NOT NULL DEFAULT 0');
   db.exec(`CREATE INDEX IF NOT EXISTS idx_ai_mode_checks_kw ON ai_mode_checks(keyword_id, date DESC)`);
@@ -993,6 +997,8 @@ function initSchema(db: Database.Database) {
       db.prepare("UPDATE rank_tasks SET ready_seen_at = completed_at WHERE status IN ('done', 'failed')").run();
     })();
   }
+  addColumnIfMissing(db, 'ai_visibility_searches', 'ADD COLUMN location TEXT');
+  addColumnIfMissing(db, 'ai_visibility_searches', 'ADD COLUMN language TEXT');
   addColumnIfMissing(db, 'domain_find_searches', 'ADD COLUMN keyword TEXT');
   addColumnIfMissing(db, 'domain_find_searches', 'ADD COLUMN technology TEXT');
   addColumnIfMissing(db, 'domain_find_searches', 'ADD COLUMN params TEXT');
@@ -1225,6 +1231,15 @@ export function deleteSetting(key: string): void {
 }
 
 // --- Credentials ---
+
+/** Whether Google Organic checks ask DataForSEO to detect and replace poisoned results. On unless turned off; shared by all projects. */
+export function isGoogleVerificationEnabled(): boolean {
+  return getSetting('verify_google_results') !== '0';
+}
+
+export function setGoogleVerificationEnabled(enabled: boolean): void {
+  setSetting('verify_google_results', enabled ? '1' : '0');
+}
 
 export function getCredentials(): { login: string; pass: string } | null {
   const login = getSetting('dfs-login');
@@ -1589,6 +1604,8 @@ export interface RankCheck {
   cost: number | null;
   /** Whether the AI Overview cited the domain; null when there was none or the check predates this. */
   aiOverview: boolean | null;
+  /** Results requested, so a null position reads "not in top N"; null for checks made before this was saved. */
+  depth: number | null;
 }
 
 export function getTrackedKeywords(): TrackedKeyword[] {
@@ -1640,12 +1657,12 @@ function parseTopResults(raw: string | null): RankTopResult[] | null {
   }
 }
 
-type RankCheckRow = { id: number; keyword_id: number; checked_at: number; date: string; position: number | null; url: string | null; title: string | null; cost: number | null; ai_overview: number | null };
+type RankCheckRow = { id: number; keyword_id: number; checked_at: number; date: string; position: number | null; url: string | null; title: string | null; cost: number | null; ai_overview: number | null; depth: number | null };
 
 function rankCheckFromRow(r: RankCheckRow): RankCheck {
   return {
     id: r.id, keywordId: r.keyword_id, checkedAt: r.checked_at, date: r.date, position: r.position, url: r.url, title: r.title,
-    cost: r.cost, aiOverview: r.ai_overview === null ? null : r.ai_overview === 1,
+    cost: r.cost, aiOverview: r.ai_overview === null ? null : r.ai_overview === 1, depth: r.depth,
   };
 }
 
@@ -1689,24 +1706,24 @@ function pendingRankTasksFromDb(db: Database.Database): PendingRankTask[] {
   return rows.map((row) => ({ taskId: row.task_id, keywordId: row.keyword_id, domain: row.domain, cost: row.cost }));
 }
 
-function reserveRankTasksToDb(db: Database.Database, keywordIds: number[]): RankTaskReservation[] {
+function reserveRankTasksToDb(db: Database.Database, keywordIds: number[], depth: number | null): RankTaskReservation[] {
   const now = Date.now();
   const reservations: RankTaskReservation[] = [];
   const stmt = db.prepare(`INSERT OR IGNORE INTO rank_tasks
-    (task_id, keyword_id, status, cost, created_at, completed_at, error_message)
-    VALUES (?, ?, 'posting', NULL, ?, NULL, NULL)`);
+    (task_id, keyword_id, status, cost, created_at, completed_at, error_message, depth)
+    VALUES (?, ?, 'posting', NULL, ?, NULL, NULL, ?)`);
   db.transaction(() => {
     for (const keywordId of keywordIds) {
       const reservationId = `posting:${keywordId}:${randomUUID()}`;
-      const result = stmt.run(reservationId, keywordId, now);
+      const result = stmt.run(reservationId, keywordId, now, depth);
       if (result.changes > 0) reservations.push({ reservationId, keywordId });
     }
   })();
   return reservations;
 }
 
-export function reserveRankTasksForProject(projectId: string, keywordIds: number[]): RankTaskReservation[] {
-  return reserveRankTasksToDb(getDbForProject(projectId), keywordIds);
+export function reserveRankTasksForProject(projectId: string, keywordIds: number[], depth: number | null = null): RankTaskReservation[] {
+  return reserveRankTasksToDb(getDbForProject(projectId), keywordIds, depth);
 }
 
 export function confirmRankTaskReservationForProject(projectId: string, reservationId: string, taskId: string, cost: number | null): boolean {
@@ -1808,20 +1825,20 @@ export function completeRankTaskForProject(
   projectId: string, taskId: string, result: RankCheckResult, billedCost: number | null,
 ): void {
   const db = getDbForProject(projectId);
-  const task = db.prepare('SELECT keyword_id FROM rank_tasks WHERE task_id = ?').get(taskId) as { keyword_id: number } | undefined;
+  const task = db.prepare('SELECT keyword_id, depth FROM rank_tasks WHERE task_id = ?').get(taskId) as { keyword_id: number; depth: number | null } | undefined;
   if (!task) return;
   const now = Date.now();
   const date = new Date(now).toISOString().split('T')[0];
   const existing = db.prepare('SELECT id FROM rank_checks WHERE keyword_id = ? AND date = ?').get(task.keyword_id, date) as { id: number } | undefined;
   if (existing) {
-    db.prepare('UPDATE rank_checks SET checked_at = ?, position = ?, url = ?, title = ?, ai_overview = ?, top_results = ? WHERE id = ?')
-      .run(now, result.position, result.url, result.title, aiOverviewValue(result.aiOverview), topResultsValue(result.topResults), existing.id);
+    db.prepare('UPDATE rank_checks SET checked_at = ?, position = ?, url = ?, title = ?, ai_overview = ?, top_results = ?, depth = ? WHERE id = ?')
+      .run(now, result.position, result.url, result.title, aiOverviewValue(result.aiOverview), topResultsValue(result.topResults), task.depth, existing.id);
   } else {
     // task_post quotes the full depth; a crawl stopped on the match is billed for fewer pages.
     const cost = billedCost !== null ? { cost: billedCost }
       : db.prepare('SELECT cost FROM rank_tasks WHERE task_id = ?').get(taskId) as { cost: number | null };
-    db.prepare('INSERT INTO rank_checks (keyword_id, checked_at, date, position, url, title, cost, ai_overview, top_results) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(task.keyword_id, now, date, result.position, result.url, result.title, cost.cost, aiOverviewValue(result.aiOverview), topResultsValue(result.topResults));
+    db.prepare('INSERT INTO rank_checks (keyword_id, checked_at, date, position, url, title, cost, ai_overview, top_results, depth) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(task.keyword_id, now, date, result.position, result.url, result.title, cost.cost, aiOverviewValue(result.aiOverview), topResultsValue(result.topResults), task.depth);
   }
   db.prepare(`UPDATE rank_tasks SET status = 'done', completed_at = ?, error_message = NULL, cost = COALESCE(?, cost) WHERE task_id = ?`).run(now, billedCost, taskId);
 }
@@ -1902,7 +1919,7 @@ export function retryClaimedRankTrackerSchedule(
 }
 
 // top_results is left out: it is loaded on demand, not with every row of the keyword list.
-const RANK_CHECK_COLUMNS = 'id, keyword_id, checked_at, date, position, url, title, cost, ai_overview';
+const RANK_CHECK_COLUMNS = 'id, keyword_id, checked_at, date, position, url, title, cost, ai_overview, depth';
 
 export function getRankHistory(keywordId: number, days = 30): RankCheck[] {
   const rows = getDb().prepare(
@@ -3424,15 +3441,15 @@ export function getLlmResponseResult<T>(id: string): T | null {
 // ─── AI Visibility (LLM Mentions: target metrics + top mentioned domains/brands) ────
 
 export type AiVisibilityMode = 'target' | 'leaderboard' | 'historical';
-export interface AiVisibilityEntry { id: string; ts: number; mode: AiVisibilityMode; target: string; platform: string; cost?: number; }
-type AVRow = { id: string; ts: number; mode: string; target: string; platform: string; cost: number | null };
+export interface AiVisibilityEntry { id: string; ts: number; mode: AiVisibilityMode; target: string; platform: string; location?: string; language?: string; cost?: number; }
+type AVRow = { id: string; ts: number; mode: string; target: string; platform: string; location: string | null; language: string | null; cost: number | null };
 
 export function getAiVisibilityHistory(): AiVisibilityEntry[] {
-  const rows = getDb().prepare('SELECT id, ts, mode, target, platform, cost FROM ai_visibility_searches ORDER BY ts DESC LIMIT 20').all() as AVRow[];
-  return rows.map((r) => ({ id: r.id, ts: r.ts, mode: r.mode as AiVisibilityMode, target: r.target, platform: r.platform, cost: r.cost ?? undefined }));
+  const rows = getDb().prepare('SELECT id, ts, mode, target, platform, location, language, cost FROM ai_visibility_searches ORDER BY ts DESC LIMIT 20').all() as AVRow[];
+  return rows.map((r) => ({ id: r.id, ts: r.ts, mode: r.mode as AiVisibilityMode, target: r.target, platform: r.platform, location: r.location ?? undefined, language: r.language ?? undefined, cost: r.cost ?? undefined }));
 }
 export function saveAiVisibilitySearch<T>(entry: AiVisibilityEntry, result: T): void {
-  getDb().prepare('INSERT OR REPLACE INTO ai_visibility_searches (id, ts, mode, target, platform, cost, result) VALUES (?, ?, ?, ?, ?, ?, ?)').run(entry.id, entry.ts, entry.mode, entry.target, entry.platform, entry.cost ?? null, JSON.stringify(result));
+  getDb().prepare('INSERT OR REPLACE INTO ai_visibility_searches (id, ts, mode, target, platform, location, language, cost, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(entry.id, entry.ts, entry.mode, entry.target, entry.platform, entry.location ?? null, entry.language ?? null, entry.cost ?? null, JSON.stringify(result));
 }
 export function getAiVisibilityResult<T>(id: string): T | null {
   const row = getDb().prepare('SELECT result FROM ai_visibility_searches WHERE id = ?').get(id) as { result: string } | undefined;

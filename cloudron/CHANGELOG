@@ -1,3 +1,10 @@
+[0.8.5]
+* AI Visibility, AI Optimization and Query Fan-Out: ChatGPT data in 13 countries instead of the United States only
+* Rank Tracker and SERP Checker: wrong results Google sometimes returns are detected and replaced (on by default, about $0.0006 more per keyword check and $0.002 per SERP Checker search; can be turned off in Rank Tracker)
+* Rank Tracker: choose the depth and the speed (Standard or Priority) of a manual check and see its price first; new projects check the top 20 instead of the top 100
+* Rank checks from 26 September to 15 October 2026 are marked as possibly wrong
+* Fix Live and Priority local results missing websites hidden behind Google redirect links
+
 [0.8.4]
 * Rank Tracker: hide or show the keyword form to give the table the full width
 * Fix Rank Tracker columns shrinking when a keyword is expanded

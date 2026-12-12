@@ -6,6 +6,13 @@
 
 SEO Playground is actively evolving. Highlights of the latest releases:
 
+### v0.8.5 — 2026-12-12
+
+- 🌍 **ChatGPT visibility in 13 countries** — AI Visibility, AI Optimization and Query Fan-Out now cover ChatGPT in France, Germany, Spain, the United Kingdom, Canada and more.
+- ✅ **Verified Google rankings** — Rank Tracker and SERP Checker replace the wrong results Google sometimes returns to automated checks. On by default for a small extra cost, with a switch in Rank Tracker.
+- ⚡ **Priority rank checks** — pick the depth and speed of a manual check and see its price before it starts. Positions now read “Not in top 20” instead of “Not found”.
+- 🔗 **More reliable local matching** — Live and Priority Geo-grids resolve Google redirect links, so listings are no longer missed when you track a website.
+
 ### v0.8.4 — 2026-12-12
 
 - 📈 **Roomier Rank Tracker** — hide the keyword form to give the table the full width; expanding a keyword no longer squeezes the columns.

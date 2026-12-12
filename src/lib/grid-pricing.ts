@@ -23,9 +23,17 @@ export const DEFAULT_GRID_DEPTH: GridDepth = 10;
 
 export const GRID_QUEUE_MODES: { value: GridQueueModeOption; label: string; costPerSerp: number; billedPerPage: boolean; wait: string }[] = [
   { value: 'live', label: 'Live', costPerSerp: 0.002, billedPerPage: false, wait: 'Waits on this page' },
-  { value: 'priority', label: 'Priority', costPerSerp: 0.0012, billedPerPage: true, wait: '~1 min, in background' },
+  { value: 'priority', label: 'Priority', costPerSerp: 0.0012, billedPerPage: true, wait: '~1–2 min, in background' },
   { value: 'standard', label: 'Standard', costPerSerp: 0.0006, billedPerPage: true, wait: '5–45 min, in background' },
 ];
+
+/**
+ * Live requests in flight and seconds per batch. A point takes 8-10 s, plus about 40 s when
+ * DataForSEO also resolves Google's redirect URLs; more requests then run side by side.
+ */
+export function liveGridPace(resolveUrls: boolean): { concurrency: number; secondsPerBatch: number } {
+  return resolveUrls ? { concurrency: 12, secondsPerBatch: 50 } : { concurrency: 6, secondsPerBatch: 9 };
+}
 
 export function parseGridQueueMode(value: unknown, fallback: GridQueueModeOption = 'standard'): GridQueueModeOption {
   return value === 'live' || value === 'priority' || value === 'standard' ? value : fallback;

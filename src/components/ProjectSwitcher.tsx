@@ -41,7 +41,7 @@ export default function ProjectSwitcher({ projects, activeProject }: { projects:
       {open && (
         <div role="menu" className="absolute left-3 right-3 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl shadow-slate-200/70 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/30">
           <p className="px-3 pb-1.5 pt-1 text-[9px] font-black uppercase tracking-[0.14em] text-slate-400">Projects</p>
-          <div className="max-h-52 overflow-y-auto px-1.5 scrollbar-thin">
+          <div className="max-h-52 overflow-y-auto px-1.5">
             {projects.map((project) => (
               <form key={project.id} action={selectProjectAction}>
                 <input type="hidden" name="id" value={project.id} />
