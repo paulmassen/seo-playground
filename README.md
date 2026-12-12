@@ -6,6 +6,11 @@
 
 SEO Playground is actively evolving. Highlights of the latest releases:
 
+### v0.8.4 — 2026-12-12
+
+- 📈 **Roomier Rank Tracker** — hide the keyword form to give the table the full width; expanding a keyword no longer squeezes the columns.
+- 🤖 **Newer default AI models** — AI Prompt Test and Prompt Tracker pre-select GPT-6.1 Sol, Claude Sonnet 5.5, Gemini 3.8 Flash and Sonar Pro.
+
 ### v0.8.3 — 2026-12-12
 
 - ⚙️ **Results arrive with the dashboard closed** — the background worker now also collects Review Velocity, Google Reviews and Site Audit, for every project.

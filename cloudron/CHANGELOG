@@ -1,3 +1,8 @@
+[0.8.4]
+* Rank Tracker: hide or show the keyword form to give the table the full width
+* Fix Rank Tracker columns shrinking when a keyword is expanded
+* AI Prompt Test and Prompt Tracker pre-select newer models
+
 [0.8.3]
 * Review Velocity, Google Reviews and Site Audit results are now collected in the background, without the dashboard being open
 * Notification bell: finished work stays until opened or marked as read, Rank Tracker checks are grouped by domain, Google Reviews and Site Audit are included
