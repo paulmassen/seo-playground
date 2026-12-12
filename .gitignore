@@ -54,3 +54,11 @@ data/.geo-grid-worker-secret
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Personal research, audits and local tool output (never belongs in this repo)
+/analyse-*/
+/*-geo-report.md
+/SKILL.*.md
+/skills/
+/browser-screenshots/
+/.impeccable/

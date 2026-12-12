@@ -7,6 +7,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Rank Tracker: hide the keyword form** — a button hides or shows the form, giving the keyword table the full width.
+- **Landing page** — `/landing` presents the app, its tools and how to self-host it.
+
+### Changed
+- **Newer default AI models** — AI Prompt Test and Prompt Tracker now pre-select GPT-6.1 Sol, Claude Sonnet 5.5, Gemini 3.8 Flash and Sonar Pro.
+
+### Fixed
+- **Rank Tracker details no longer shrink** — an expanded keyword row uses the full table width.
+
 ---
 
 ## [0.8.3] — 2026-12-12

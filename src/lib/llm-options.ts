@@ -55,10 +55,10 @@ export const MODELS_BY_PLATFORM: Record<LlmPlatform, string[]> = {
 
 // Pre-selected model when a platform is chosen.
 export const DEFAULT_MODEL_BY_PLATFORM: Record<LlmPlatform, string> = {
-  chat_gpt: 'gpt-5.5',
-  claude: 'claude-sonnet-4-6',
-  gemini: 'gemini-2.5-flash',
-  perplexity: 'sonar',
+  chat_gpt: 'gpt-6.1-sol',
+  claude: 'claude-sonnet-5-5',
+  gemini: 'gemini-3.8-flash',
+  perplexity: 'sonar-pro',
 };
 
 export function isValidPlatform(value: string): value is LlmPlatform {
