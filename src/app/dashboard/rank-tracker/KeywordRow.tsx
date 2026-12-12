@@ -471,8 +471,7 @@ export default function KeywordRow({ kw, history, latest, previous, aiModeHistor
 
       {expanded && (
         <tr className="bg-slate-50/40 dark:bg-slate-800/30">
-          {/* max-w-0: this cell must not size the table. A long unbreakable URL would otherwise stretch it past the page. */}
-          <td colSpan={7} className="px-5 pt-1 pb-5 max-w-0">
+          <td colSpan={7} className="overflow-hidden px-5 pt-1 pb-5">
             <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
               Position history — last 30 days
             </div>
