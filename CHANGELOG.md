@@ -9,6 +9,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.8.4] — 2026-12-12
+
+### Added
+- **Rank Tracker: hide the keyword form** — a button hides or shows the form, giving the keyword table the full width.
+
+### Changed
+- **Newer default AI models** — AI Prompt Test and Prompt Tracker now pre-select GPT-6.1 Sol, Claude Sonnet 5.5, Gemini 3.8 Flash and Sonar Pro.
+
+### Fixed
+- **Rank Tracker details no longer shrink** — expanding a keyword uses the full table width and no longer squeezes the keyword column.
+
+---
+
 ## [0.8.3] — 2026-12-12
 
 ### Added

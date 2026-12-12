@@ -96,6 +96,10 @@ export default function RankTrackerTable({ rows, hasCreds, pendingKeywordIds, pe
           <col className="hidden w-[5.5rem] 2xl:table-column" />
           <col className="hidden w-[6.5rem] 2xl:table-column" />
           <col className="w-[6.25rem]" />
+          {/* An expanded row spans 7 columns even when some are hidden. These keep the spare ones from squeezing the keyword column. */}
+          <col className="w-px" />
+          <col className="w-px" />
+          <col className="w-px" />
         </colgroup>
         <thead>
           <tr className="border-b border-slate-50 dark:border-slate-800">
