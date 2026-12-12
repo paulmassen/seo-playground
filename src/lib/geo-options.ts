@@ -370,3 +370,36 @@ export function labsLanguagesFor(country: string): typeof LANGUAGES {
   const filtered = LANGUAGES.filter((l) => set.has(l.value));
   return filtered.length > 0 ? filtered : LANGUAGES;
 }
+
+/**
+ * Countries and languages with ChatGPT data in DataForSEO's LLM Mentions API, from its free
+ * `llm_mentions/locations_and_languages` endpoint (checked on 2026-12-12). Any other pair is
+ * rejected with "Invalid Field". The first language listed is the default for the country.
+ */
+export const CHAT_GPT_LANGUAGES_BY_COUNTRY: Record<string, string[]> = {
+  Australia: ['English'],
+  Canada: ['English', 'French'],
+  France: ['French'],
+  Germany: ['German'],
+  India: ['English', 'Hindi'],
+  Italy: ['Italian'],
+  Japan: ['Japanese'],
+  Netherlands: ['Dutch'],
+  Poland: ['Polish'],
+  Spain: ['Spanish'],
+  Sweden: ['Swedish'],
+  'United Kingdom': ['English'],
+  'United States': ['English', 'Spanish'],
+};
+
+/**
+ * The country and language an LLM Mentions request can use. Google AI keeps the requested pair;
+ * ChatGPT falls back to the United States, then to the country's main language, when DataForSEO
+ * has no ChatGPT data for it.
+ */
+export function resolveLlmLocale(platform: string, location: string, language: string): { location: string; language: string } {
+  if (platform !== 'chat_gpt') return { location, language };
+  const country = Object.hasOwn(CHAT_GPT_LANGUAGES_BY_COUNTRY, location) ? location : 'United States';
+  const languages = CHAT_GPT_LANGUAGES_BY_COUNTRY[country];
+  return { location: country, language: languages.includes(language) ? language : languages[0] };
+}

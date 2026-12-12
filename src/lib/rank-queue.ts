@@ -1,7 +1,8 @@
 import {
-  confirmRankTaskReservationForProject, failRankTaskReservationForProject, reserveRankTasksForProject,
+  isGoogleVerificationEnabled, confirmRankTaskReservationForProject, failRankTaskReservationForProject, reserveRankTasksForProject,
   type RankTaskReservation, type TrackedKeyword,
 } from '@/lib/db';
+import type { RankSpeed } from '@/lib/rank-pricing';
 
 interface TaskPostResponse {
   status_code?: number;
@@ -9,16 +10,21 @@ interface TaskPostResponse {
   tasks?: Array<{ id?: string; status_code?: number; status_message?: string; cost?: number }> | null;
 }
 
-/** Posts up to 100 Google Organic Standard tasks per request for a project. */
-export async function queueStandardRankChecksForProject(
+/**
+ * Posts up to 100 Google Organic tasks per request for a project. Daily tracking always uses the
+ * Standard queue; Priority, billed twice as much, is only for checks started by hand.
+ */
+export async function queueRankChecksForProject(
   projectId: string,
   keywords: Array<Pick<TrackedKeyword, 'id' | 'keyword' | 'domain' | 'location' | 'language'>>,
   credentials: { login: string; pass: string },
   depth: number,
+  speed: RankSpeed = 'standard',
 ): Promise<{ queued: number; failed: boolean }> {
   const byId = new Map(keywords.map((keyword) => [keyword.id, keyword]));
-  const reservations = reserveRankTasksForProject(projectId, keywords.map((keyword) => keyword.id));
+  const reservations = reserveRankTasksForProject(projectId, keywords.map((keyword) => keyword.id), depth);
   const auth = btoa(`${credentials.login}:${credentials.pass}`);
+  const verifyResults = isGoogleVerificationEnabled();
   let queued = 0;
   let failed = false;
 
@@ -34,7 +40,11 @@ export async function queueStandardRankChecksForProject(
           location_name: keyword.location,
           language_name: keyword.language,
           depth,
-          priority: 1,
+          priority: speed === 'priority' ? 2 : 1,
+          // Priority tasks leave Google redirect links unresolved unless asked, which would miss the tracked domain.
+          ...(speed === 'priority' ? { resolve_goto_urls: true } : {}),
+          // Always explicit: DataForSEO turns it on by default, and bills it, from 21 December 2026.
+          resolve_poisoned_results: verifyResults,
         }))),
         signal: AbortSignal.timeout(60_000),
       });

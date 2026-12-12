@@ -8,7 +8,7 @@ import {
   type AiVisibilityEntry,
   type AiVisibilityMode,
 } from '@/lib/db';
-import { labsLocationLabel, toLabsCountry } from '@/lib/geo-options';
+import { labsLocationLabel, toLabsCountry, resolveLlmLocale } from '@/lib/geo-options';
 import { getBrandSettings } from '@/lib/brand-server';
 import { stableSearchId } from '@/lib/dedupe';
 import { callDataForSeoFirst } from '@/lib/dataforseo';
@@ -110,8 +110,7 @@ interface SearchParams {
 
 // ---- API ----
 // `target` must be an array of {domain|keyword, search_filter, search_scope} objects even for a
-// single target. DataForSEO supports country/language targeting for Google AI; ChatGPT is fixed to
-// United States / English, so we rely on its documented defaults for that platform.
+// single target. The country and language must be a pair the platform has data for (resolveLlmLocale).
 
 function buildTargetObj(value: string, type: 'domain' | 'keyword') {
   return type === 'domain'
@@ -128,11 +127,7 @@ async function callLlmMentions<T>(
 async function fetchTargetMetrics(
   value: string, type: 'domain' | 'keyword', platform: string, location: string, language: string, login: string, pass: string,
 ): Promise<{ result?: TargetMetricsResult; cost?: number; error?: string }> {
-  const body: Record<string, unknown> = { target: [buildTargetObj(value, type)], platform };
-  if (platform === 'google') {
-    body.location_name = location;
-    body.language_name = language;
-  }
+  const body: Record<string, unknown> = { target: [buildTargetObj(value, type)], platform, location_name: location, language_name: language };
   return callLlmMentions<TargetMetricsResult>(
     'target_metrics',
     body,
@@ -143,11 +138,7 @@ async function fetchTargetMetrics(
 async function fetchLeaderboard(
   value: string, type: 'domain' | 'keyword', platform: string, location: string, language: string, limit: number, login: string, pass: string,
 ): Promise<{ result?: LeaderboardResult; cost?: number; error?: string }> {
-  const body: Record<string, unknown> = { target: [buildTargetObj(value, type)], platform, limit };
-  if (platform === 'google') {
-    body.location_name = location;
-    body.language_name = language;
-  }
+  const body: Record<string, unknown> = { target: [buildTargetObj(value, type)], platform, location_name: location, language_name: language, limit };
   const [domainsRes, brandsRes] = await Promise.all([
     callLlmMentions<LeaderboardResponse>('top_mentioned_domains', body, login, pass),
     callLlmMentions<LeaderboardResponse>('top_mentioned_brands', body, login, pass),
@@ -172,14 +163,7 @@ async function fetchHistorical(
   value: string, type: 'domain' | 'keyword', platform: string, location: string, language: string,
   dateFrom: string, dateTo: string, login: string, pass: string,
 ): Promise<{ result?: HistoricalResult; cost?: number; error?: string }> {
-  const body: Record<string, unknown> = { target: [buildTargetObj(value, type)], platform };
-  // ChatGPT mentions are only tracked for United States / English, and the API rejects
-  // location_name/language_name outright when platform is chat_gpt (same as the other LLM Mentions
-  // endpoints) — so only send geo/language targeting for Google AI.
-  if (platform === 'google') {
-    body.location_name = location;
-    body.language_name = language;
-  }
+  const body: Record<string, unknown> = { target: [buildTargetObj(value, type)], platform, location_name: location, language_name: language };
   if (dateFrom) body.date_from = dateFrom;
   if (dateTo) body.date_to = dateTo;
   return callLlmMentions<HistoricalResult>('historical', body, login, pass);
@@ -281,15 +265,22 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
     params.mode === 'leaderboard' ? 'leaderboard' : params.mode === 'historical' ? 'historical' : 'target';
   const targetValue = (params.target ?? '').trim();
   const targetType = (params.target_type === 'domain' ? 'domain' : 'keyword') as 'keyword' | 'domain';
-  const platform = ['google', 'chat_gpt'].includes(params.platform ?? '') ? params.platform! : 'chat_gpt';
+  const savedEntry = historyId ? getAiVisibilityHistory().find((entry) => entry.id === historyId) ?? null : null;
+  const requestedPlatform = savedEntry?.platform ?? params.platform ?? '';
+  const platform = ['google', 'chat_gpt'].includes(requestedPlatform) ? requestedPlatform : 'chat_gpt';
   const limit = Math.min(Math.max(parseInt(params.limit ?? '10', 10) || 10, 1), 50);
   const defaultLocation = toLabsCountry(getSetting('default_location') ?? 'France');
   const defaultLanguage = getSetting('default_language') ?? 'French';
   const brand = getBrandSettings();
   const brandName = brand.name;
   const brandLogoUrl = brand.logo ?? undefined;
-  const location = platform === 'chat_gpt' ? 'United States' : (params.location ?? defaultLocation);
-  const language = platform === 'chat_gpt' ? 'English' : (params.language ?? defaultLanguage);
+  // Saved searches reopen on their own market. Before 0.8.5 it was not recorded; ChatGPT was then always United States / English.
+  const savedLocale = savedEntry && !savedEntry.location && platform === 'chat_gpt' ? { location: 'United States', language: 'English' } : savedEntry;
+  const { location, language } = resolveLlmLocale(
+    platform, savedLocale?.location ?? params.location ?? defaultLocation, savedLocale?.language ?? params.language ?? defaultLanguage,
+  );
+  const localeKnown = !savedEntry || Boolean(savedLocale?.location);
+  const marketLabel = `${PLATFORM_LABELS[platform] ?? platform}${localeKnown ? ` · ${location} (${language})` : ''}`;
   const dateFrom = params.date_from ?? '';
   const dateTo = params.date_to ?? '';
 
@@ -307,7 +298,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
     else historicalResult = getAiVisibilityResult<HistoricalResult>(historyId);
     if (targetResult || leaderboardResult || historicalResult) {
       isFromHistory = true;
-      activeEntry = getAiVisibilityHistory().find((e) => e.id === historyId) ?? null;
+      activeEntry = savedEntry;
     } else {
       error = 'This search is no longer available.';
     }
@@ -340,7 +331,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
           else if (mode === 'leaderboard') leaderboardResult = res.result as LeaderboardResult;
           else historicalResult = res.result as HistoricalResult;
 
-          const entry: AiVisibilityEntry = { id: dedupeId, ts: Date.now(), mode, target: targetValue, platform, cost };
+          const entry: AiVisibilityEntry = { id: dedupeId, ts: Date.now(), mode, target: targetValue, platform, location, language, cost };
           saveAiVisibilitySearch(entry, res.result);
         }
       }
@@ -367,7 +358,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
       ['Search-result domain', agg?.search_results_domain], ['Brand entity', agg?.brand_entities_title], ['Brand entity category', agg?.brand_entities_category],
     ];
     reportMetrics = [
-      { label: 'Platform', value: PLATFORM_LABELS[platform] ?? platform },
+      { label: 'Platform', value: marketLabel },
       { label: 'Mentions', value: fmt(agg?.total?.mentions) },
       { label: 'AI search volume', value: fmt(agg?.total?.ai_search_volume) },
     ];
@@ -402,7 +393,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
       ...leaderboardResult.brands.flatMap((item) => detailedRows('Brand', item.brand ?? '—', item)),
     ];
     reportMetrics = [
-      { label: 'Platform', value: PLATFORM_LABELS[platform] ?? platform },
+      { label: 'Platform', value: marketLabel },
       { label: 'Domains ranked', value: String(domains.length) },
       { label: 'Brands ranked', value: String(brands.length) },
     ];
@@ -426,7 +417,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
       month: `${item.year}-${String(item.month).padStart(2, '0')}`, mentions: item.metrics.mentions, volume: item.metrics.ai_search_volume,
     }));
     reportMetrics = [
-      { label: 'Platform', value: PLATFORM_LABELS[platform] ?? platform },
+      { label: 'Platform', value: marketLabel },
       { label: 'Months tracked', value: String(months.length) },
       { label: 'Latest mentions', value: fmt(months.at(-1)?.mentions) },
       { label: 'Latest AI volume', value: fmt(months.at(-1)?.volume) },
@@ -535,6 +526,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
           <div className="flex items-center gap-3 flex-wrap">
             <span className="text-xs font-black uppercase tracking-widest text-slate-400">Target</span>
             <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{displayTarget}</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{marketLabel}</span>
             {isFromHistory && <span className="text-[10px] font-black uppercase tracking-widest text-blue-500 bg-blue-50 dark:bg-blue-950 px-2 py-0.5 rounded-md">History</span>}
             {cost !== undefined && <span className="text-[10px] font-mono text-slate-400 ml-auto">cost: ${cost.toFixed(4)}</span>}
           </div>
@@ -552,7 +544,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
 
           {(!agg?.total || agg.total.mentions === 0) ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-6 py-12 text-center text-sm text-slate-400">
-              No LLM mentions found for this target on {PLATFORM_LABELS[platform]}.
+              No LLM mentions found for this target on {marketLabel}.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -573,6 +565,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
           <div className="flex items-center gap-3 flex-wrap mb-4">
             <span className="text-xs font-black uppercase tracking-widest text-slate-400">Topic</span>
             <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{displayTarget}</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{marketLabel}</span>
             {isFromHistory && <span className="text-[10px] font-black uppercase tracking-widest text-blue-500 bg-blue-50 dark:bg-blue-950 px-2 py-0.5 rounded-md">History</span>}
             {cost !== undefined && <span className="text-[10px] font-mono text-slate-400 ml-auto">cost: ${cost.toFixed(4)}</span>}
           </div>
@@ -593,13 +586,14 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
           <div className="flex items-center gap-3 flex-wrap">
             <span className="text-xs font-black uppercase tracking-widest text-slate-400">Target</span>
             <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{displayTarget}</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{marketLabel}</span>
             {isFromHistory && <span className="text-[10px] font-black uppercase tracking-widest text-blue-500 bg-blue-50 dark:bg-blue-950 px-2 py-0.5 rounded-md">History</span>}
             {cost !== undefined && <span className="text-[10px] font-mono text-slate-400 ml-auto">cost: ${cost.toFixed(4)}</span>}
           </div>
 
           {historicalResult.items.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-6 py-12 text-center text-sm text-slate-400">
-              No historical LLM mentions found for this target on {PLATFORM_LABELS[platform]}.
+              No historical LLM mentions found for this target on {marketLabel}.
             </div>
           ) : (
             <>
@@ -650,6 +644,7 @@ async function AiVisibilityPage({ searchParams }: { searchParams: Promise<Search
                     </div>
                     <p className="text-[11px] text-slate-400 mt-0.5">
                       {PLATFORM_LABELS[entry.platform] ?? entry.platform}
+                      {entry.location ? ` · ${entry.location}` : entry.platform === 'chat_gpt' ? ' · United States' : ''}
                       {entry.cost !== undefined ? ` · $${entry.cost.toFixed(4)}` : ''}
                     </p>
                   </div>

@@ -6,7 +6,7 @@ import {
   getAiOptimizationHistory, saveAiOptimizationSearch, getAiOptimizationResults,
   type AiOptimizationEntry,
 } from '@/lib/db';
-import { toLabsCountry } from '@/lib/geo-options';
+import { toLabsCountry, resolveLlmLocale } from '@/lib/geo-options';
 import { stableSearchId } from '@/lib/dedupe';
 import { callDataForSeoFirst } from '@/lib/dataforseo';
 import SearchForm from '@/components/SearchForm';
@@ -69,13 +69,7 @@ async function fetchLlmMentions(
       ? { domain: targetValue, search_filter: 'include', search_scope: ['any'] }
       : { keyword: targetValue, search_filter: 'include', search_scope: ['any'], match_type: 'word_match' };
 
-  // ChatGPT isn't geo/language-targeted like Google AI is — the API rejects location_name/
-  // language_name outright ("Invalid Field") when platform is chat_gpt, so only send them for google.
-  const body: Record<string, unknown> = { target: [targetObj], platform, limit };
-  if (platform === 'google') {
-    body.location_name = location;
-    body.language_name = language;
-  }
+  const body = { target: [targetObj], platform, location_name: location, language_name: language, limit };
 
   const { result, cost, error } = await callDataForSeoFirst<{ items?: MentionItem[] }>(
     'ai_optimization/llm_mentions/search/live', body, { login, pass },
@@ -150,9 +144,7 @@ async function AiOptimizationPage({ searchParams }: { searchParams: Promise<Sear
   const targetValue = (params.target ?? '').trim();
   const targetType = (params.target_type === 'domain' ? 'domain' : 'keyword') as 'keyword' | 'domain';
   const platform = ['google', 'chat_gpt'].includes(params.platform ?? '') ? params.platform! : 'google';
-  // Per DataForSEO's docs, ChatGPT mentions are available for United States / English only.
-  const location = platform === 'chat_gpt' ? 'United States' : (params.location ?? defaultLocation);
-  const language = platform === 'chat_gpt' ? 'English' : (params.language ?? defaultLanguage);
+  const { location, language } = resolveLlmLocale(platform, params.location ?? defaultLocation, params.language ?? defaultLanguage);
   const limit = Math.min(Math.max(parseInt(params.limit ?? '20', 10) || 20, 1), 100);
 
   let items: MentionItem[] = [];
@@ -275,7 +267,7 @@ async function AiOptimizationPage({ searchParams }: { searchParams: Promise<Sear
         <div id="results" className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">
-              AI Mentions — {PLATFORM_LABELS[platform] ?? platform}
+              AI Mentions — {PLATFORM_LABELS[activeEntry?.platform ?? platform] ?? platform} · {activeEntry?.location ?? location} ({activeEntry?.language ?? language})
             </h2>
             <div className="flex items-center gap-3">
               {isFromHistory && <span className="text-[10px] font-black uppercase tracking-widest text-blue-500 bg-blue-50 dark:bg-blue-950 px-2 py-0.5 rounded-md">History</span>}
@@ -401,7 +393,7 @@ async function AiOptimizationPage({ searchParams }: { searchParams: Promise<Sear
                   <div className="flex-1 min-w-0">
                     <p className={`text-sm font-medium truncate ${isActive ? 'text-blue-700 dark:text-blue-400' : 'text-slate-800 dark:text-slate-200'}`}>{entry.target}</p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      {PLATFORM_LABELS[entry.platform] ?? entry.platform}
+                      {PLATFORM_LABELS[entry.platform] ?? entry.platform} · {entry.location}
                       {entry.cost !== undefined ? ` · $${entry.cost.toFixed(4)}` : ''}
                     </p>
                   </div>

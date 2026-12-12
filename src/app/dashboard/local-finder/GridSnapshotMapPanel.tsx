@@ -47,7 +47,7 @@ export default function GridSnapshotPicker({ snapshots, activeId, onSelect }: Pr
       ref={scrollerRef}
       role="radiogroup"
       aria-label="Snapshot shown on the map"
-      className="scrollbar-thin relative flex gap-1.5 overflow-x-auto overscroll-x-contain pb-2"
+      className="relative flex gap-1.5 overflow-x-auto overscroll-x-contain pb-2"
     >
       {ordered.map((snapshot, index) => {
         const active = snapshot.id === activeId;

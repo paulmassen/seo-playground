@@ -6,6 +6,14 @@
 
 SEO Playground is actively evolving. Highlights of the latest releases:
 
+### v0.8.5 — 2026-12-12
+
+- 🌍 **ChatGPT visibility in 13 countries** — AI Visibility, AI Optimization and Query Fan-Out now cover ChatGPT in France, Germany, Spain, the United Kingdom, Canada and more.
+- ✅ **Verified Google rankings** — Rank Tracker and SERP Checker replace the wrong results Google sometimes returns to automated checks. On by default for a small extra cost, with a switch in Rank Tracker.
+- ⚡ **Priority rank checks** — pick the depth and speed of a manual check and see its price before it starts. Positions now read “Not in top 20” instead of “Not found”.
+- 🔗 **More reliable local matching** — Live and Priority Geo-grids resolve Google redirect links, so listings are no longer missed when you track a website.
+- 📊 **Clearer charts and lighter scrollbars** — Historical Rank follows the real number of ranked keywords each month, and slim scrollbars are used across the app.
+
 ### v0.8.4 — 2026-12-12
 
 - 📈 **Roomier Rank Tracker** — hide the keyword form to give the table the full width; expanding a keyword no longer squeezes the columns.
@@ -329,6 +337,7 @@ Search history and results are cached locally in `seo-playground.db`. The databa
 
 Full detailed history: [CHANGELOG.md](CHANGELOG.md).
 
+- **2026-12-12 — v0.8.5** — Rank Tracker: choose the depth, speed (Standard or Priority) and see the price before each manual check; wrong results returned by Google are detected and replaced; “Not in top 20” replaces “Not found”. ChatGPT data in 13 countries. More reliable website matching in Live and Priority local results.
 - **2026-10-19 — v0.6.3** — The dashboard bell now follows Geo-grid, Review Velocity and Rank Tracker tasks while you work elsewhere, keeping completions until opened. Geo-grid mile/km labels are consistent throughout the shared form and map preview. New users can optionally support development through a disclosed DataForSEO affiliate link during setup.
 - **2026-10-19 — v0.6.2** — Geo-grid improvements: square, diamond or circle grids with a rotation, and points you can skip (and are not billed for) when creating a monitor. Two-column monitor form with the map next to the grid settings, and a one-click competitor switcher above the analysis map. The monitor list now shows each monitor's latest run instead of its first.
 - **2026-10-16 — v0.6.1** — Geo-grid PDF reports no longer show OpenStreetMap's "Access blocked" tiles behind strict proxies such as Cloudron.

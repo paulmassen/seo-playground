@@ -2,18 +2,25 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { TrackedKeyword, RankCheck, RankTopResultsCheck, AiModeCheck, AiModeCheckDetail } from '@/lib/db';
-import PendingButton from '@/components/PendingButton';
+import { isSuspectRankCheck } from '@/lib/google-verification';
+import type { RankDepth } from '@/lib/rank-pricing';
+import RankCheckButton from './RankCheckButton';
 import TopResultsPanel from './TopResultsPanel';
 import AiModePanel from './AiModePanel';
 import { getAiModeDetailsAction, getTopResultsAction } from './actions';
 
 // ─── Badges ───────────────────────────────────────────────────────────────────
 
-function PositionBadge({ pos }: { pos: number | null }) {
+/** Checks made before 0.8.5 did not save how many results they looked at. */
+function notFoundLabel(depth: number | null) {
+  return depth ? `Not in top\u00a0${depth}` : 'Not found';
+}
+
+function PositionBadge({ pos, depth }: { pos: number | null; depth: number | null }) {
   if (pos === null)
     return (
-      <span title="The domain was not in the results returned for this check" className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-red-50 text-red-400 border border-red-100 whitespace-nowrap">
-        Not found
+      <span title="The domain was not in the results returned for this check" className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-red-50 text-red-400 border border-red-100 leading-tight">
+        {notFoundLabel(depth)}
       </span>
     );
   const cls =
@@ -53,7 +60,9 @@ function AiModeCell({ enabled, pending, latest, previous }: { enabled: boolean; 
 
 function TrendBadge({ current, previous }: { current: number | null; previous: number | null }) {
   if (current === null && previous === null) return null;
-  if (previous === null || current === null) return <span className="text-[10px] font-bold text-slate-300">new</span>;
+  // Not found this time: the position column already says so, and a shallower check proves nothing.
+  if (current === null) return <span className="text-[11px] text-slate-300">—</span>;
+  if (previous === null) return <span className="text-[10px] font-bold text-slate-300">new</span>;
   const diff = previous - current;
   if (diff === 0) return <span className="text-[11px] text-slate-300">—</span>;
   if (diff > 0) return <span className="text-[10px] font-black text-emerald-500">↑{diff}</span>;
@@ -104,6 +113,7 @@ interface TooltipData {
   y: number;
   date: string;
   position: number | null;
+  depth: number | null;
   url: string | null;
   /** null when no top 10 data was loaded for this keyword. */
   hasTop: boolean | null;
@@ -252,7 +262,7 @@ function HistoryChart({ history, keywordId, topDates, selectedDate, onSelect }: 
               stroke="#94a3b8"
               strokeWidth="2"
               style={{ cursor: 'pointer' }}
-              onMouseEnter={() => setTooltip({ x, y, date: entry.date, position: null, url: null, hasTop: true })}
+              onMouseEnter={() => setTooltip({ x, y, date: entry.date, position: null, depth: entry.depth, url: null, hasTop: true })}
               onMouseLeave={() => setTooltip(null)}
               onClick={() => onSelect(entry.date)}
             />
@@ -275,7 +285,7 @@ function HistoryChart({ history, keywordId, topDates, selectedDate, onSelect }: 
                 stroke={stroke}
                 strokeWidth="2"
                 style={{ cursor: hasTop ? 'pointer' : 'crosshair' }}
-                onMouseEnter={() => setTooltip({ x, y, date: entry.date, position: entry.position, url: entry.url ?? null, hasTop })}
+                onMouseEnter={() => setTooltip({ x, y, date: entry.date, position: entry.position, depth: entry.depth, url: entry.url ?? null, hasTop })}
                 onMouseLeave={() => setTooltip(null)}
                 onClick={hasTop ? () => onSelect(entry.date) : undefined}
               />
@@ -296,7 +306,7 @@ function HistoryChart({ history, keywordId, topDates, selectedDate, onSelect }: 
                 style={{ filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.08))' }} />
               <text x={tipX + 10} y={tipY + 15} fontSize="9" fill="#64748b" fontWeight="600">{tooltip.date}</text>
               <text x={tipX + 10} y={tipY + 30} fontSize="12" fill={stroke} fontWeight="800">
-                {tooltip.position !== null ? `#${tooltip.position}` : 'Not ranked'}
+                {tooltip.position !== null ? `#${tooltip.position}` : notFoundLabel(tooltip.depth)}
               </text>
               {hasUrl && (
                 <text x={tipX + 10} y={tipY + 46} fontSize="8.5" fill="#94a3b8">
@@ -339,12 +349,14 @@ interface Props {
   hasCreds: boolean;
   pending: boolean;
   aiModePending: boolean;
-  checkAction: (fd: FormData) => Promise<void>;
+  /** The project's depth, preselected in the check dialog. */
+  depth: RankDepth;
+  verify: boolean;
   removeAction: (fd: FormData) => Promise<void>;
   aiModeAction: (fd: FormData) => Promise<void>;
 }
 
-export default function KeywordRow({ kw, history, latest, previous, aiModeHistory, hasCreds, pending, aiModePending, checkAction, removeAction, aiModeAction }: Props) {
+export default function KeywordRow({ kw, history, latest, previous, aiModeHistory, hasCreds, pending, aiModePending, depth, verify, removeAction, aiModeAction }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [topChecks, setTopChecks] = useState<RankTopResultsCheck[] | null>(null);
   const [topFailed, setTopFailed] = useState(false);
@@ -402,10 +414,15 @@ export default function KeywordRow({ kw, history, latest, previous, aiModeHistor
         <td className="px-2 py-3.5 text-center">
           {pending ? <span className="text-[9px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">Queued</span> : !latest ? <span className="text-[10px] text-slate-300">—</span> : (
             <div className="flex flex-col items-center gap-1">
-              <div className="flex items-center justify-center gap-1">
-                <PositionBadge pos={currPos} />
+              <div className="flex flex-wrap items-center justify-center gap-1">
+                <PositionBadge pos={currPos} depth={latest.depth} />
                 {latest.aiOverview && <AiOverviewBadge />}
               </div>
+              {isSuspectRankCheck(latest.date) && (
+                <span title="Checked while Google often returned wrong results (26 Sep – 15 Oct 2026). Check this keyword again." className="text-[9px] font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                  may be wrong
+                </span>
+              )}
               {lastRanked && (
                 <span className="text-[9px] font-semibold text-slate-400 whitespace-nowrap">
                   last #{lastRanked.position} · {formatDay(lastRanked.date)}
@@ -431,21 +448,18 @@ export default function KeywordRow({ kw, history, latest, previous, aiModeHistor
         <td className="px-2 py-3.5" onClick={(e) => e.stopPropagation()}>
           <div className="flex gap-1">
             {hasCreds && (
-              <form action={checkAction}>
-                <input type="hidden" name="id" value={kw.id} />
-                <input type="hidden" name="keyword" value={kw.keyword} />
-                <input type="hidden" name="domain" value={kw.domain} />
-                <input type="hidden" name="location" value={kw.location} />
-                <input type="hidden" name="language" value={kw.language} />
-                <PendingButton
-                  type="submit"
-                  disabled={pending}
-                  className="px-2 py-1 text-[9px] font-black uppercase tracking-widest rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-all"
-                  pendingClassName="px-2 py-1 text-[9px] font-black uppercase tracking-widest rounded-lg bg-blue-100 text-blue-300 cursor-not-allowed"
-                >
-                  {pending ? '…' : '↻'}
-                </PendingButton>
-              </form>
+              <RankCheckButton
+                scope={{ id: kw.id }}
+                subject={kw.keyword}
+                keywordCount={pending ? 0 : 1}
+                aiModeCount={kw.aiMode && !aiModePending ? 1 : 0}
+                depth={depth}
+                verify={verify}
+                compact
+                className="px-2 py-1 text-[9px] font-black uppercase tracking-widest rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-all disabled:cursor-not-allowed disabled:bg-blue-100 disabled:text-blue-300"
+              >
+                {pending ? '…' : '↻'}
+              </RankCheckButton>
             )}
             <form action={aiModeAction}>
               <input type="hidden" name="id" value={kw.id} />
@@ -476,6 +490,11 @@ export default function KeywordRow({ kw, history, latest, previous, aiModeHistor
               Position history — last 30 days
             </div>
             <HistoryChart history={history} keywordId={kw.id} topDates={topDates} selectedDate={selectedDate} onSelect={setPickedDate} />
+            {history.some((check) => isSuspectRankCheck(check.date)) && (
+              <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+                Checks from 26 September to 15 October 2026 may be wrong: Google often returned unrelated results to automated checks.
+              </p>
+            )}
             {latest?.url && (
               <div className="mt-2 flex items-center gap-2">
                 <span className="text-[10px] text-slate-400 font-semibold shrink-0">Ranked URL:</span>

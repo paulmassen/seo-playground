@@ -1,12 +1,14 @@
 import DeleteHistoryButton from '@/components/DeleteHistoryButton';
 import { withProjectScope } from '@/lib/db';
-import { getCredentials, getSetting, getTargetDomains, getSerpHistory, saveSerpSearch, getSerpResults, type SerpHistoryEntry, type TargetHit } from '@/lib/db';
+import { isGoogleVerificationEnabled, getCredentials, getSetting, getTargetDomains, getSerpHistory, saveSerpSearch, getSerpResults, type SerpHistoryEntry, type TargetHit } from '@/lib/db';
 import { LANGUAGES } from '@/lib/geo-options';
 import LocationPicker from '@/components/LocationPicker';
 import { addDomainAction, removeDomainAction } from './actions';
 import SearchForm from '@/components/SearchForm';
 import { stableSearchId } from '@/lib/dedupe';
 import { callDataForSeoFirst } from '@/lib/dataforseo';
+import { RESOLVE_GOTO_TIMEOUT_MS, VERIFY_LIVE_COST } from '@/lib/google-verification';
+import { formatUsd } from '@/lib/grid-pricing';
 
 interface SerpItem {
   type: string;
@@ -38,12 +40,15 @@ function extractDomain(url?: string): string {
 
 async function fetchSerp(
   keyword: string, location: string, language: string, device: string, depth: number,
-  login: string, pass: string,
+  verifyResults: boolean, login: string, pass: string,
 ): Promise<{ items: SerpItem[]; cost?: number; error?: string }> {
   const { result, cost, error } = await callDataForSeoFirst<{ items?: SerpItem[] }>(
     'serp/google/organic/live/advanced',
-    { keyword, location_name: location, language_name: language, device, depth },
-    { login, pass },
+    {
+      keyword, location_name: location, language_name: language, device, depth,
+      resolve_poisoned_results: verifyResults, resolve_goto_urls: true,
+    },
+    { login, pass }, RESOLVE_GOTO_TIMEOUT_MS,
   );
   if (error) return { items: [], cost, error };
   return { items: result?.items?.filter((i) => i.type === 'organic') ?? [], cost };
@@ -64,6 +69,7 @@ async function SerpPage({ searchParams }: { searchParams: Promise<SearchParams> 
   const location = params.location ?? getSetting('default_location') ?? 'France';
   const language = params.language ?? getSetting('default_language') ?? 'French';
   const device = params.device ?? 'desktop';
+  const verifyResults = isGoogleVerificationEnabled();
   const depth = Math.min(parseInt(params.depth ?? '10', 10) || 10, 100);
 
   let results: SerpItem[] = [];
@@ -87,7 +93,7 @@ async function SerpPage({ searchParams }: { searchParams: Promise<SearchParams> 
 
   // Fresh search
   if (!historyId && keyword) {
-    const dedupeId = stableSearchId(['serp', keyword, location, language, device, depth]);
+    const dedupeId = stableSearchId(['serp', keyword, location, language, device, depth, verifyResults]);
     const cached = getSerpResults<SerpItem>(dedupeId);
 
     if (cached) {
@@ -99,7 +105,7 @@ async function SerpPage({ searchParams }: { searchParams: Promise<SearchParams> 
       error = 'DataForSEO credentials missing. Configure them in Settings.';
     } else {
       try {
-        const res = await fetchSerp(keyword, location, language, device, depth, creds.login, creds.pass);
+        const res = await fetchSerp(keyword, location, language, device, depth, verifyResults, creds.login, creds.pass);
         results = res.items;
         cost = res.cost;
         error = res.error ?? null;
@@ -197,6 +203,12 @@ async function SerpPage({ searchParams }: { searchParams: Promise<SearchParams> 
                 </select>
               </div>
             </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {verifyResults
+                ? `Result verification is on: about ${formatUsd(VERIFY_LIVE_COST)} more per search to replace wrong results Google sometimes returns.`
+                : 'Result verification is off: Google sometimes returns wrong results that are not corrected.'}
+              {' '}<a href="/dashboard/rank-tracker" className="font-bold text-blue-600 dark:text-blue-400 hover:underline">Change it in Rank Tracker</a>. Resolving Google redirect links can add about 40 seconds.
+            </p>
           </SearchForm>
 
           {/* Target domain hits summary */}

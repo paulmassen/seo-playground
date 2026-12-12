@@ -5,6 +5,7 @@ import {
 } from '@/lib/db';
 import { stableSearchId } from '@/lib/dedupe';
 import { callDataForSeoFirst } from '@/lib/dataforseo';
+import { RESOLVE_GOTO_TIMEOUT_MS } from '@/lib/google-verification';
 import { getGridPreferences } from '@/lib/grid-preferences-server';
 import LocalFinderForm from './LocalFinderForm';
 import { GridPreferencesProvider } from './GridPreferences';
@@ -32,7 +33,7 @@ interface SearchParams {
 async function fetchLocalFinder(
   params: SearchParams, login: string, pass: string,
 ): Promise<{ items: LocalPackItem[]; cost?: number; checkUrl?: string; error?: string }> {
-  const body: Record<string, unknown> = { keyword: params.keyword, language_name: params.language };
+  const body: Record<string, unknown> = { keyword: params.keyword, language_name: params.language, resolve_goto_urls: true };
   if (params.location_coordinate) body.location_coordinate = params.location_coordinate;
   else if (params.location) body.location_name = params.location;
   if (params.device) body.device = params.device;
@@ -42,7 +43,7 @@ async function fetchLocalFinder(
   if (params.time_filter) body.time_filter = params.time_filter;
 
   const { result, cost, error } = await callDataForSeoFirst<{ check_url?: string; items?: LocalPackItem[] }>(
-    'serp/google/local_finder/live/advanced', body, { login, pass }, 30_000,
+    'serp/google/local_finder/live/advanced', body, { login, pass }, RESOLVE_GOTO_TIMEOUT_MS,
   );
   if (error) return { items: [], error };
   const items = (result?.items ?? []).filter((i) => i.type === 'local_pack');

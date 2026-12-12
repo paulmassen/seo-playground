@@ -105,8 +105,8 @@ function Change({ value, unit = '' }: { value: number | null; unit?: string }) {
   );
 }
 
-function PositionLabel({ position }: { position: number | null }) {
-  return position === null ? <>not found</> : <span className="tabular-nums">#{position}</span>;
+function PositionLabel({ position, depth }: { position: number | null; depth: number | null }) {
+  return position === null ? <>{depth ? `not in top ${depth}` : 'not found'}</> : <span className="tabular-nums">#{position}</span>;
 }
 
 // ─── Rankings ─────────────────────────────────────────────────────────────────
@@ -175,8 +175,8 @@ function RankingsPanel({ ranks, queued, now }: { ranks: RankSummary; queued: num
                   <li key={`${m.domain}-${m.keyword}`}>
                     <Link href={`/dashboard/rank-tracker?domain=${encodeURIComponent(m.domain)}`} className={`-mx-2 flex items-center gap-3 rounded-lg px-2 py-2 text-sm ${ROW_LINK}`}>
                       <span className="min-w-0 flex-1 truncate text-slate-800 dark:text-slate-200">{m.keyword}</span>
-                      <span className="shrink-0 text-xs text-slate-400"><PositionLabel position={m.previousPosition} /> →</span>
-                      <span className="w-16 shrink-0 text-xs font-semibold text-slate-700 dark:text-slate-200"><PositionLabel position={m.position} /></span>
+                      <span className="shrink-0 text-xs text-slate-400"><PositionLabel position={m.previousPosition} depth={m.previousDepth} /> →</span>
+                      <span className="w-24 shrink-0 text-xs font-semibold text-slate-700 dark:text-slate-200"><PositionLabel position={m.position} depth={m.depth} /></span>
                       <span className={`w-9 shrink-0 text-right text-xs font-bold tabular-nums ${m.change > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'}`}>
                         {m.change > 0 ? '↑' : '↓'}{m.position !== null && m.previousPosition !== null ? Math.abs(m.change) : ''}
                       </span>

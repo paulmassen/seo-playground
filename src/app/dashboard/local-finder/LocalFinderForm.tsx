@@ -2,14 +2,14 @@
 
 import { useActionState, useMemo, useState, lazy, Suspense } from 'react';
 import { LANGUAGES } from '@/lib/geo-options';
-import { formatBusinessTarget } from '@/lib/grid-target';
+import { formatBusinessTarget, parseTargetCid } from '@/lib/grid-target';
 import { GRID_SIZES, formatDistance, normalizeGridSize, spacingOptions, type DistanceUnit } from '@/lib/grid-preferences';
 import {
   DEFAULT_GRID_LAYOUT, GRID_SHAPES, gridCellKey, gridLayoutCells, gridLayoutParams, gridPointCount, normalizeGridLayout,
   normalizeRotation, type GridLayout, type GridShape,
 } from '@/lib/grid-layout';
 import { useGridPreferences } from './GridPreferences';
-import { DEFAULT_GRID_DEPTH, GRID_DEPTHS, GRID_QUEUE_MODES, estimateGridCost, formatUsd, parseGridDepth, type GridDepth } from '@/lib/grid-pricing';
+import { DEFAULT_GRID_DEPTH, GRID_DEPTHS, GRID_QUEUE_MODES, estimateGridCost, formatUsd, liveGridPace, parseGridDepth, type GridDepth } from '@/lib/grid-pricing';
 import { createGridMonitor, type GridRunState } from '../geo-grid/actions';
 
 const MapPicker = lazy(() => import('./MapPicker'));
@@ -39,16 +39,13 @@ interface Props {
 type QueueMode = 'live' | 'priority' | 'standard';
 const QUEUE_MODES = GRID_QUEUE_MODES;
 
-// Live requests are throttled to 6 in flight; each point currently takes ~8-10s on DataForSEO's side.
-const LIVE_SECONDS_PER_BATCH = 9;
-const LIVE_CONCURRENCY = 6;
-
 function formatCost(n: number) {
   return `≈${formatUsd(n)}`;
 }
 
-function formatLiveDuration(totalPoints: number) {
-  const seconds = Math.ceil(totalPoints / LIVE_CONCURRENCY) * LIVE_SECONDS_PER_BATCH;
+function formatLiveDuration(totalPoints: number, target: string) {
+  const { concurrency, secondsPerBatch } = liveGridPace(parseTargetCid(target) === null);
+  const seconds = Math.ceil(totalPoints / concurrency) * secondsPerBatch;
   if (seconds < 60) return `~${seconds}s`;
   return `~${Math.ceil(seconds / 60)} min`;
 }
@@ -459,7 +456,9 @@ export default function LocalFinderForm({ defaults }: Props) {
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-2">
                 {queueMode === 'live' ? (
                   <>
-                    Keep this page open for {formatLiveDuration(pointCount)}. DataForSEO’s live endpoint has slowed down, so large grids can take several minutes.
+                    Keep this page open for {formatLiveDuration(pointCount, gridTarget)}. {parseTargetCid(gridTarget) === null
+                      ? 'Finding a listing by name or website takes longer, because Google hides links behind redirects. Pick it from the map search for a faster run.'
+                      : 'DataForSEO’s live endpoint has slowed down, so large grids can take several minutes.'}
                     {pointCount > 121 && <> For {pointCount} points, Priority is cheaper and runs in the background.</>}
                   </>
                 ) : queueMode === 'priority' ? (
