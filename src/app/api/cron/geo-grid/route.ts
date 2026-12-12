@@ -3,13 +3,16 @@ import { readFileSync } from 'fs';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   claimDueGridSchedules, claimDueRankTrackerSchedules, claimDuePromptTrackerSchedules, getCredentials, getPendingGridEntriesForProject,
-  getProjects, getTrackedKeywordsForProject, getTrackedPrompts, retryClaimedGridSchedule, retryClaimedRankTrackerSchedule, saveGridSearchPendingForProject, type GridSearchEntry,
+  getProjects, getTrackedKeywordsForProject, getTrackedPrompts, retryClaimedGridSchedule, retryClaimedRankTrackerSchedule, saveGridSearchPendingForProject, type DuePromptTrackerSchedule, type GridSearchEntry,
 } from '@/lib/db';
 import { runPromptChecks } from '@/lib/prompt-tracker';
 import { postGridTasksQueue } from '@/app/dashboard/local-finder/grid-api';
 import { collectGridProgress } from '@/lib/grid-progress';
 import { collectRankProgress } from '@/lib/rank-progress';
 import { queueStandardRankChecksForProject } from '@/lib/rank-queue';
+import { collectReviewTasks } from '@/lib/review-velocity-tasks';
+import { collectGoogleReviews } from '@/lib/google-reviews-tasks';
+import { collectSiteAudits } from '@/lib/site-audit-tasks';
 import { collectAiModeProgress, queueAiModeChecksForProject } from '@/lib/ai-mode';
 
 export const dynamic = 'force-dynamic';
@@ -117,6 +120,12 @@ async function runPass(credentials: { login: string; pass: string }) {
         parseInt(schedule.depth, 10) || 20,
       );
       rankScheduled += result.queued;
+      // Only a run that queued nothing is retried: after a partial one, the accepted keywords would
+      // be billed again on every retry. Rejected keywords are announced as failed by the bell.
+      if (result.failed && result.queued === 0 && retryClaimedRankTrackerSchedule(schedule.projectId, schedule.nextRunAt)) {
+        rankScheduleRetries += 1;
+        continue;
+      }
       // AI Mode is opt-in per keyword. A failure here does not reopen the schedule: the organic
       // checks were already posted, and retrying would bill them twice.
       try {
@@ -125,13 +134,8 @@ async function runPass(credentials: { login: string; pass: string }) {
       } catch {
         // Recorded as failed tasks by the queue; nothing to retry.
       }
-      if (result.failed) {
-        retryClaimedRankTrackerSchedule(schedule.projectId, schedule.nextRunAt);
-        rankScheduleRetries += 1;
-      }
     } catch {
-      retryClaimedRankTrackerSchedule(schedule.projectId, schedule.nextRunAt);
-      rankScheduleRetries += 1;
+      // The queue reports API failures itself, so this is a local failure that may follow a billed post.
     }
   }
 
@@ -141,6 +145,9 @@ async function runPass(credentials: { login: string; pass: string }) {
   let rankCompleted = 0;
   let rankFailed = 0;
   let aiModeCompleted = 0;
+  let reviewVelocityCompleted = 0;
+  let googleReviewsCompleted = 0;
+  let siteAuditsCompleted = 0;
   for (const project of getProjects()) {
     const pending = getPendingGridEntriesForProject(project.id);
     for (const entry of pending) {
@@ -166,27 +173,44 @@ async function runPass(credentials: { login: string; pass: string }) {
     } catch {
       // Same: pending AI Mode tasks are collected on the next pass.
     }
-  }
-
-  // Prompt Tracker checks are synchronous (no task polling), so each due project runs to completion here.
-  // A failed run is not retried: the calls already made would be billed again.
-  const duePromptSchedules = claimDuePromptTrackerSchedules();
-  let promptRuns = 0;
-  let promptRunsFailed = 0;
-  for (const schedule of duePromptSchedules) {
     try {
-      const summary = await runPromptChecks(getTrackedPrompts(schedule.projectId), credentials, schedule.projectId);
-      promptRuns += summary.ran;
-      promptRunsFailed += summary.failed;
+      reviewVelocityCompleted += (await collectReviewTasks(project.id, credentials, null)).completed;
     } catch {
-      promptRunsFailed += 1;
+      // Same for Review Velocity.
+    }
+    try {
+      googleReviewsCompleted += (await collectGoogleReviews(project.id, credentials)).completed;
+    } catch {
+      // Same for Google Reviews.
+    }
+    try {
+      siteAuditsCompleted += await collectSiteAudits(project.id, credentials);
+    } catch {
+      // Same for Site Audit.
     }
   }
+
+  // Not awaited: answers come one by one and can take minutes, which would hold back the Geo-grid and
+  // Rank Tracker runs of the next passes. Claiming already prevents a second run of the same batch.
+  const duePromptSchedules = claimDuePromptTrackerSchedules();
+  if (duePromptSchedules.length > 0) void runDuePrompts(duePromptSchedules, credentials);
 
   return {
     due: due.length, started, failed, gridRetries, pendingChecked, completed,
     rankSchedulesDue: dueRankSchedules.length, rankScheduled, rankScheduleRetries, rankPendingChecked, rankCompleted, rankFailed,
-    aiModeScheduled, aiModeCompleted,
-    promptSchedulesDue: duePromptSchedules.length, promptRuns, promptRunsFailed,
+    aiModeScheduled, aiModeCompleted, reviewVelocityCompleted, googleReviewsCompleted, siteAuditsCompleted,
+    promptSchedulesDue: duePromptSchedules.length,
   };
+}
+
+/** A failed run is not retried: the calls already made would be billed again. */
+async function runDuePrompts(schedules: DuePromptTrackerSchedule[], credentials: { login: string; pass: string }) {
+  for (const schedule of schedules) {
+    try {
+      const summary = await runPromptChecks(getTrackedPrompts(schedule.projectId), credentials, schedule.projectId);
+      console.info(`[prompt-tracker] Scheduled run finished: checks=${summary.ran} failed=${summary.failed}`);
+    } catch (error) {
+      console.error('[prompt-tracker] Scheduled run failed:', error);
+    }
+  }
 }

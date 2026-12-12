@@ -16,7 +16,7 @@ export async function GET(
   if (!entry) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const total = gridPointCount(entry.grid_size, entry.layout ?? DEFAULT_GRID_LAYOUT);
-  if (entry.status === 'done') return NextResponse.json({ status: 'done', ready: total, total });
+  if (entry.status !== 'pending') return NextResponse.json({ status: 'done', ready: total, total });
 
   const credentials = getCredentials();
   if (!credentials) return NextResponse.json({ error: 'No credentials' }, { status: 401 });

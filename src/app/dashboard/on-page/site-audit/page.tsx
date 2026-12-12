@@ -1,9 +1,10 @@
 import { withProjectScope } from '@/lib/db';
 import {
   getCredentials, getSiteAuditHistory, getSiteAuditTask, upsertSiteAuditTask,
-  saveSiteAuditResult, getSiteAuditSummary, getSiteAuditPages,
+  getSiteAuditSummary, getSiteAuditPages, getCurrentProject, markLongTaskSeen,
   type SiteAuditEntry,
 } from '@/lib/db';
+import { collectSiteAudit, type AuditPage, type SummaryResult } from '@/lib/site-audit-tasks';
 import { redirect } from 'next/navigation';
 import { getBrandSettings } from '@/lib/brand-server';
 import SearchForm from '@/components/SearchForm';
@@ -20,55 +21,6 @@ import AutoRefresh from '@/components/AutoRefresh';
 import DeleteHistoryButton from '@/components/DeleteHistoryButton';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-interface SummaryResult {
-  crawl_progress: 'in_progress' | 'finished';
-  crawl_status: { max_crawl_pages: number; pages_in_queue: number; pages_crawled: number };
-  domain_info?: {
-    name?: string;
-    ip?: string;
-    server?: string;
-    cms?: string;
-    ssl_info?: {
-      valid_certificate?: boolean;
-      certificate_issuer?: string;
-      certificate_expiration_date?: string;
-    };
-    checks?: Record<string, boolean | undefined>;
-  };
-  page_metrics?: {
-    onpage_score?: number;
-    internal_links_count?: number;
-    external_links_count?: number;
-    broken_links?: number;
-    duplicate_content?: number;
-    duplicate_description?: number;
-    duplicate_title?: number;
-    non_indexable?: number;
-    checks?: Record<string, number | undefined>;
-  };
-}
-
-interface AuditPage {
-  url?: string;
-  resource_type?: string;
-  status_code?: number;
-  onpage_score?: number;
-  size?: number;
-  meta?: {
-    title?: string;
-    description?: string;
-    title_length?: number;
-    description_length?: number;
-    internal_links_count?: number;
-    external_links_count?: number;
-    images_count?: number;
-    content?: { plain_text_word_count?: number };
-  };
-  page_timing?: { duration_time?: number; waiting_time?: number };
-
-  checks?: Record<string, boolean | undefined>;
-}
 
 interface SearchParams {
   target?: string;
@@ -219,36 +171,6 @@ async function createAuditTask(
   if (!task) return { taskId: '', error: 'Empty API response.' };
   if (task.status_code !== 20100 && task.status_code !== 20000) return { taskId: '', error: `DataForSEO: ${task.status_message}` };
   return { taskId: task.id ?? '', cost: task.cost };
-}
-
-async function fetchSummary(taskId: string, login: string, pass: string): Promise<{ summary?: SummaryResult; error?: string }> {
-  const res = await fetch(`https://api.dataforseo.com/v3/on_page/summary/${taskId}`, {
-    headers: { Authorization: auth(login, pass) },
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!res.ok) return { error: `HTTP ${res.status}` };
-  const data = await res.json() as { tasks?: Array<{ status_code?: number; status_message?: string; result?: SummaryResult[] }> };
-  const task = data?.tasks?.[0];
-  if (!task || (task.status_code && task.status_code !== 20000)) return { error: `DataForSEO: ${task?.status_message}` };
-  return { summary: task.result?.[0] };
-}
-
-async function fetchPages(taskId: string, login: string, pass: string): Promise<{ pages?: AuditPage[]; error?: string }> {
-  const res = await fetch('https://api.dataforseo.com/v3/on_page/pages', {
-    method: 'POST',
-    headers: { Authorization: auth(login, pass), 'Content-Type': 'application/json' },
-    body: JSON.stringify([{
-      id: taskId,
-      limit: 1000,
-      filters: [['resource_type', '=', 'html']],
-    }]),
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!res.ok) return { error: `HTTP ${res.status}` };
-  const data = await res.json() as { tasks?: Array<{ status_code?: number; status_message?: string; result?: Array<{ items?: AuditPage[] }> }> };
-  const task = data?.tasks?.[0];
-  if (!task || (task.status_code && task.status_code !== 20000)) return { error: `DataForSEO: ${task?.status_message}` };
-  return { pages: task.result?.[0]?.items ?? [] };
 }
 
 async function fetchKeywordDensity(taskId: string, keywordLength: number, login: string, pass: string): Promise<{ items?: KwDensityItem[]; error?: string }> {
@@ -405,32 +327,18 @@ async function SiteAuditPage({ searchParams }: { searchParams: Promise<SearchPar
       summary = getSiteAuditSummary<SummaryResult>(params.task_id);
       auditPages = getSiteAuditPages<AuditPage>(params.task_id);
     } else if (creds && activeTask && activeTask.status !== 'error') {
-      const { summary: fetchedSummary, error: sumErr } = await fetchSummary(params.task_id, creds.login, creds.pass);
-      if (sumErr) {
-        // Transient failure — task is likely still queued. Keep as in_progress, don't mark error.
-        activeTask = { ...activeTask, status: 'in_progress' };
-        upsertSiteAuditTask(activeTask);
-      } else if (fetchedSummary) {
-        const pagesCrawled = fetchedSummary.crawl_status.pages_crawled;
-        if (fetchedSummary.crawl_progress === 'finished') {
-          const { pages, error: pagesErr } = await fetchPages(params.task_id, creds.login, creds.pass);
-          if (pagesErr) {
-            // Pages not ready yet — keep in_progress, user will retry
-            activeTask = { ...activeTask, status: 'in_progress', pagesCrawled };
-            upsertSiteAuditTask(activeTask);
-          } else {
-            summary = fetchedSummary;
-            auditPages = pages ?? [];
-            saveSiteAuditResult(params.task_id, fetchedSummary, auditPages, pagesCrawled);
-            activeTask = { ...activeTask, status: 'finished', pagesCrawled };
-          }
-        } else {
-          activeTask = { ...activeTask, status: 'in_progress', pagesCrawled };
-          upsertSiteAuditTask(activeTask);
-        }
+      // The worker does the same every minute, so an audit also finishes when this page is closed.
+      await collectSiteAudit(getCurrentProject().id, params.task_id, creds).catch(() => undefined);
+      activeTask = getSiteAuditTask(params.task_id);
+      if (activeTask?.status === 'finished') {
+        summary = getSiteAuditSummary<SummaryResult>(params.task_id);
+        auditPages = getSiteAuditPages<AuditPage>(params.task_id);
       }
     }
   }
+
+  // Opening a finished audit clears its bell notification.
+  if (activeTask) markLongTaskSeen('audit', activeTask.id);
 
   // Keyword density — fetched live only when that tab is active
   let kwDensityItems: KwDensityItem[] | null = null;

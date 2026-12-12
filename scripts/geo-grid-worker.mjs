@@ -42,6 +42,10 @@ async function run() {
       console.info('[geo-grid-worker] Previous pass still running; skipped this check.');
       return;
     }
+    const other = ['rankSchedulesDue', 'rankScheduled', 'rankScheduleRetries', 'rankCompleted', 'rankFailed', 'aiModeCompleted',
+      'reviewVelocityCompleted', 'googleReviewsCompleted', 'siteAuditsCompleted', 'promptSchedulesDue']
+      .filter((key) => result[key]).map((key) => `${key}=${result[key]}`);
+    if (other.length) console.info(`[geo-grid-worker] ${other.join(' ')}`);
     if (result.due || result.started?.length || result.failed?.length || result.completed) {
       console.info(`[geo-grid-worker] due=${result.due ?? 0} started=${result.started?.length ?? 0} checked=${result.pendingChecked ?? 0} completed=${result.completed ?? 0} failed=${result.failed?.length ?? 0}`);
     }

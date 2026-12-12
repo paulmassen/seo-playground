@@ -19,6 +19,9 @@ interface DFSTaskGetResponse {
   }> | null;
 }
 
+/** Standard tasks finish within the hour. After a day, a point DataForSEO still answers with an error is abandoned. */
+const GIVE_UP_AFTER_MS = 24 * 3_600_000;
+
 const inFlightCollections = new Map<string, Promise<{ status: 'done' | 'pending'; ready: number; total: number }>>();
 
 /** Collects ready queued points for a project without relying on an open browser tab. */
@@ -45,7 +48,8 @@ async function collectGridProgressOnce(
   if (!progress || progress.pendingTasks.length === 0) return { status: 'pending', ready: 0, total };
 
   const auth = btoa(`${credentials.login}:${credentials.pass}`);
-  const stillProcessing = new Set([40602, 40601]);
+  const stillProcessing = new Set([20100, 40602, 40601]);
+  const giveUp = Date.now() - entry.ts > GIVE_UP_AFTER_MS;
   const checks = await Promise.all(progress.pendingTasks.map(async (taskPoint) => {
     try {
       const response = await fetch(`https://api.dataforseo.com/v3/serp/google/local_finder/task_get/advanced/${taskPoint.task_id}`, {
@@ -56,7 +60,7 @@ async function collectGridProgressOnce(
       if (data.status_code && data.status_code !== 20000) return { taskPoint, ready: false, items: [] };
       const task = data.tasks?.[0];
       if (!task || stillProcessing.has(task.status_code ?? 0)) return { taskPoint, ready: false, items: [] };
-      if (task.status_code !== 20000) return { taskPoint, ready: false, items: [] };
+      if (task.status_code !== 20000) return { taskPoint, ready: false, abandoned: giveUp, items: [] };
       // Sponsored listings are not earned positions: drop them and renumber the organic ones.
       const items = organicLocalPack(task.result?.[0]?.items ?? []);
       return { taskPoint, ready: true, items };
@@ -70,6 +74,8 @@ async function collectGridProgressOnce(
   const pendingTasks: GridTaskPoint[] = [];
   for (const check of checks) {
     if (!check.ready) {
+      // Left out of the results: a missing answer is not a missing rank.
+      if (check.abandoned) continue;
       pendingTasks.push(check.taskPoint);
       continue;
     }

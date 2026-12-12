@@ -3,9 +3,10 @@ export const dynamic = 'force-dynamic';
 
 import {
   getCredentials, getSetting,
-  getReviewsTasks, getReviewsTaskResult, getReviewsTaskMeta, updateReviewsTask,
+  getReviewsTasks, getReviewsTaskResult, getReviewsTaskMeta, getCurrentProject, markLongTaskSeen,
   type ReviewsTask,
 } from '@/lib/db';
+import { collectGoogleReviews } from '@/lib/google-reviews-tasks';
 import { submitReviewsTaskAction } from './actions';
 import { getBrandSettings } from '@/lib/brand-server';
 import PendingButton from '@/components/PendingButton';
@@ -528,90 +529,14 @@ async function GoogleReviewsPage({ searchParams }: { searchParams: Promise<Searc
   const brandName = brand.name;
   const brandLogoUrl = brand.logo ?? undefined;
 
-  // Auto-poll: check tasks_ready on every load and fetch ready tasks
-  if (creds) {
-    try {
-      const auth = btoa(`${creds.login}:${creds.pass}`);
-      const readyRes = await fetch('https://api.dataforseo.com/v3/business_data/google/reviews/tasks_ready', {
-        headers: { Authorization: `Basic ${auth}` },
-        cache: 'no-store',
-      });
-      if (readyRes.ok) {
-        const readyData = await readyRes.json() as {
-          tasks?: Array<{ result?: Array<{ id: string }> }>;
-        };
-        const readyIds = new Set((readyData?.tasks?.[0]?.result ?? []).map((r) => r.id));
-
-        const pendingTasks = getReviewsTasks().filter((t) => t.status === 'pending');
-        for (const pt of pendingTasks) {
-          if (!readyIds.has(pt.id)) continue;
-
-          const getRes = await fetch(
-            `https://api.dataforseo.com/v3/business_data/google/reviews/task_get/${pt.id}`,
-            { headers: { Authorization: `Basic ${auth}` }, cache: 'no-store' },
-          );
-          if (!getRes.ok) continue;
-
-          const getData = await getRes.json() as {
-            cost?: number;
-            tasks?: Array<{
-              status_code?: number;
-              cost?: number;
-              result_count?: number;
-              result?: Array<{
-                items?: Review[];
-                items_count?: number;
-                total_count?: number;
-                place_id?: string;
-                title?: string;
-                category?: string;
-                additional_categories?: string[];
-                description?: string;
-                address?: string;
-                phone?: string;
-                website?: string;
-                url?: string;
-                rating?: { value?: number; votes_count?: number };
-                popular_times?: PopularHour[];
-                popular_times_by_day?: Record<string, PopularHour[]>;
-              }>;
-            }>;
-          };
-
-          const task = getData?.tasks?.[0];
-          if (!task || task.status_code !== 20000) continue;
-
-          const resultData = task.result?.[0];
-          const items = resultData?.items ?? [];
-          const resultCount = resultData?.total_count ?? task.result_count ?? items.length;
-          // Prefer task-level cost; fall back to top-level; pass undefined if 0 so COALESCE keeps task_post cost
-          const cost = task.cost || getData.cost || undefined;
-
-          const meta: BusinessMeta = {
-            place_id: resultData?.place_id,
-            title: resultData?.title,
-            category: resultData?.category,
-            additional_categories: resultData?.additional_categories,
-            description: resultData?.description,
-            address: resultData?.address,
-            phone: resultData?.phone,
-            website: resultData?.website,
-            url: resultData?.url,
-            rating: resultData?.rating,
-            popular_times: resultData?.popular_times,
-            popular_times_by_day: resultData?.popular_times_by_day,
-            total_count: resultData?.total_count,
-          };
-
-          updateReviewsTask(pt.id, 'ready', items, cost, resultCount, meta);
-        }
-      }
-    } catch { /* silently ignore poll errors */ }
-  }
+  // The worker collects finished tasks every minute; doing it here too shows them without the wait.
+  if (creds) await collectGoogleReviews(getCurrentProject().id, creds).catch(() => undefined);
 
   const tasks = getReviewsTasks();
   const activeId = params.id;
   const activeTask = activeId ? tasks.find((t) => t.id === activeId) ?? null : null;
+  // Opening a result clears its bell notification.
+  if (activeTask) markLongTaskSeen('reviews', activeTask.id);
   const reviews: Review[] = activeTask?.status === 'ready' ? (getReviewsTaskResult<Review>(activeTask.id) ?? []) : [];
   const meta: BusinessMeta | null = activeTask?.status === 'ready' ? getReviewsTaskMeta<BusinessMeta>(activeTask.id) : null;
 

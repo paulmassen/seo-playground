@@ -1,5 +1,5 @@
 import {
-  completeRankTaskForProject, failRankTaskForProject, getPendingRankTasksForProject,
+  expireStaleRankReservationsForProject, completeRankTaskForProject, failRankTaskForProject, getPendingRankTasksForProject,
   type PendingRankTask,
 } from '@/lib/db';
 import { matchRankSerp, type RankSerpItem, type RankSerpMatch } from '@/lib/rank-serp';
@@ -32,6 +32,7 @@ async function collectRankProgressOnce(
   projectId: string,
   credentials: { login: string; pass: string },
 ): Promise<{ pending: number; completed: number; failed: number }> {
+  expireStaleRankReservationsForProject(projectId);
   const tasks = getPendingRankTasksForProject(projectId);
   const auth = btoa(`${credentials.login}:${credentials.pass}`);
   let completed = 0;

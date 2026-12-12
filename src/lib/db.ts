@@ -4,7 +4,7 @@ import fs from 'fs';
 import { randomUUID } from 'crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { reconcileGridPoints } from './grid-target';
-import { DEFAULT_GRID_LAYOUT, gridLayoutKey, parseGridLayout, serializeGridLayout, type GridLayout } from './grid-layout';
+import { gridPointCount, DEFAULT_GRID_LAYOUT, gridLayoutKey, parseGridLayout, serializeGridLayout, type GridLayout } from './grid-layout';
 import { LEGACY_GRID_DEPTH, parseGridDepth, type GridDepth } from './grid-pricing';
 import type { RankTopResult } from './rank-serp';
 import { ranksTo100 } from './dfs-rank';
@@ -937,6 +937,7 @@ function initSchema(db: Database.Database) {
 
   db.exec(`CREATE INDEX IF NOT EXISTS idx_rank_checks_kw ON rank_checks(keyword_id, checked_at DESC)`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_rank_tasks_status ON rank_tasks(status, created_at ASC)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_rank_tasks_keyword ON rank_tasks(keyword_id)`);
   // Before 0.6.0 two overlapping runs could leave two pending tasks for one keyword, which would
   // make the unique index below fail and the project unopenable. Keep the oldest, fail the others.
   db.prepare(`UPDATE rank_tasks
@@ -971,6 +972,11 @@ function initSchema(db: Database.Database) {
   // Local Finder results requested per point (10 or 20). NULL means 20, the only depth before it was configurable.
   addColumnIfMissing(db, 'grid_searches', 'ADD COLUMN depth INTEGER');
   addColumnIfMissing(db, 'grid_schedules', 'ADD COLUMN depth INTEGER');
+  // Bell notifications. completed_at stays NULL on live runs and on runs finished before this column existed.
+  for (const table of ['grid_searches', 'reviews_tasks', 'site_audit_tasks']) {
+    addColumnIfMissing(db, table, 'ADD COLUMN completed_at INTEGER');
+    addColumnIfMissing(db, table, 'ADD COLUMN ready_seen_at INTEGER');
+  }
   addColumnIfMissing(db, 'reviews_tasks', 'ADD COLUMN meta TEXT');
   addColumnIfMissing(db, 'rank_checks', 'ADD COLUMN ai_overview INTEGER');
   addColumnIfMissing(db, 'rank_checks', 'ADD COLUMN top_results TEXT');
@@ -1716,6 +1722,18 @@ export function failRankTaskReservationForProject(projectId: string, reservation
     WHERE task_id = ? AND status = 'posting'`).run(Date.now(), errorMessage.slice(0, 500), reservationId);
 }
 
+/**
+ * Closes reservations left behind when the process stopped between reserving and posting (restart,
+ * update). Only one active task per keyword is allowed, so they would block every later check.
+ */
+export function expireStaleRankReservationsForProject(projectId: string, olderThanMs = 10 * 60_000, now = Date.now()): void {
+  const db = getDbForProject(projectId);
+  for (const table of ['rank_tasks', 'ai_mode_tasks']) {
+    db.prepare(`UPDATE ${table} SET status = 'failed', completed_at = ?, error_message = 'Posting did not complete'
+      WHERE status = 'posting' AND created_at < ?`).run(now, now - olderThanMs);
+  }
+}
+
 /** Stores the task_post cost, the price of the full depth; completing the task replaces it with the amount billed. */
 export function savePendingRankTask(keywordId: number, taskId: string, cost: number | null): void {
   savePendingRankTaskToDb(getDb(), keywordId, taskId, cost);
@@ -1752,7 +1770,7 @@ export interface RankTaskActivity {
   finished: RankTaskActivityItem[];
 }
 
-/** Active Rank Tracker requests plus completed requests not yet opened from the bell. */
+/** Active Rank Tracker requests plus each keyword's latest request when it finished and was not opened from the bell. */
 export function getRankTaskActivity(projectId?: string): RankTaskActivity {
   const db = projectId ? getDbForProject(projectId) : getDb();
   const rows = db.prepare(`
@@ -1760,7 +1778,8 @@ export function getRankTaskActivity(projectId?: string): RankTaskActivity {
     FROM rank_tasks
     JOIN tracked_keywords ON tracked_keywords.id = rank_tasks.keyword_id
     WHERE rank_tasks.status IN ('posting', 'pending')
-       OR (rank_tasks.status IN ('done', 'failed') AND rank_tasks.completed_at > COALESCE(rank_tasks.ready_seen_at, 0))
+       OR (rank_tasks.status IN ('done', 'failed') AND rank_tasks.completed_at > COALESCE(rank_tasks.ready_seen_at, 0)
+         AND NOT EXISTS (SELECT 1 FROM rank_tasks newer WHERE newer.keyword_id = rank_tasks.keyword_id AND newer.rowid > rank_tasks.rowid))
     ORDER BY COALESCE(rank_tasks.completed_at, rank_tasks.created_at) DESC
   `).all() as Array<{ task_id: string; status: RankTaskActivityItem['status']; completed_at: number | null; keyword: string; domain: string }>;
   const items = rows.map((row) => ({
@@ -1868,10 +1887,18 @@ export function claimDueRankTrackerSchedules(now = Date.now()): DueRankTrackerSc
   return due;
 }
 
-/** Reopens a claimed daily run after an upstream posting failure. */
-export function retryClaimedRankTrackerSchedule(projectId: string, claimedNextRunAt: number, now = Date.now()): void {
-  getDbForProject(projectId).prepare(`UPDATE rank_tracker_schedules SET next_run_at = ?, updated_at = ?
-    WHERE id = 1 AND next_run_at = ?`).run(now + 5 * 60_000, now, claimedNextRunAt);
+/**
+ * Reopens a claimed daily run after a posting failure that queued nothing. Retries stop once the
+ * daily slot is `maxDelayMs` old, so a permanent error waits for the next day.
+ */
+export function retryClaimedRankTrackerSchedule(
+  projectId: string, claimedNextRunAt: number, now = Date.now(), maxDelayMs = 6 * 3_600_000,
+): boolean {
+  const retryAt = now + 5 * 60_000;
+  // The claim moved next_run_at to the following day, so the current slot is one day earlier.
+  if (retryAt - (claimedNextRunAt - 86_400_000) > maxDelayMs) return false;
+  return getDbForProject(projectId).prepare(`UPDATE rank_tracker_schedules SET next_run_at = ?, updated_at = ?
+    WHERE id = 1 AND next_run_at = ?`).run(retryAt, now, claimedNextRunAt).changes === 1;
 }
 
 // top_results is left out: it is loaded on demand, not with every row of the keyword list.
@@ -2497,8 +2524,37 @@ export function updateGridProgress(id: string, accumulatedResults: GridPoint[], 
 function updateGridProgressInDb(db: Database.Database, id: string, accumulatedResults: GridPoint[], stillPendingTasks: GridTaskPoint[]): void {
   const done = stillPendingTasks.length === 0;
   db
-    .prepare('UPDATE grid_searches SET results = ?, status = ?, task_ids = ? WHERE id = ?')
-    .run(JSON.stringify(accumulatedResults), done ? 'done' : 'pending', done ? null : JSON.stringify(stillPendingTasks), id);
+    .prepare('UPDATE grid_searches SET results = ?, status = ?, task_ids = ?, completed_at = ? WHERE id = ?')
+    .run(
+      JSON.stringify(accumulatedResults),
+      // No point at all means DataForSEO rejected the whole run.
+      !done ? 'pending' : accumulatedResults.length > 0 ? 'done' : 'error',
+      done ? null : JSON.stringify(stillPendingTasks), done ? Date.now() : null, id,
+    );
+}
+
+export interface GridTaskActivity {
+  running: Array<{ id: string; keyword: string; target: string; ready: number; total: number }>;
+  finished: Array<{ id: string; keyword: string; target: string; failed: boolean }>;
+}
+
+/** Queued Geo-grid runs plus completed runs not opened yet, whoever collected them (worker or browser). */
+export function getGridTaskActivity(projectId: string): GridTaskActivity {
+  const db = getDbForProject(projectId);
+  const running = getPendingGridEntriesForProject(projectId).map((entry) => ({
+    id: entry.id, keyword: entry.keyword, target: entry.target,
+    ready: getGridProgressFromDb(db, entry.id)?.results.length ?? 0,
+    total: gridPointCount(entry.grid_size, entry.layout ?? DEFAULT_GRID_LAYOUT),
+  }));
+  const finished = db.prepare(`SELECT id, keyword, target, status FROM grid_searches
+    WHERE status IN ('done', 'error') AND completed_at IS NOT NULL AND ready_seen_at IS NULL
+    ORDER BY completed_at DESC LIMIT 50`).all() as Array<{ id: string; keyword: string; target: string; status: string }>;
+  return { running, finished: finished.map(({ status, ...run }) => ({ ...run, failed: status === 'error' })) };
+}
+
+export function markGridRunSeen(id: string, projectId?: string): void {
+  const db = projectId ? getDbForProject(projectId) : getDb();
+  db.prepare(`UPDATE grid_searches SET ready_seen_at = ? WHERE id = ? AND status IN ('done', 'error')`).run(Date.now(), id);
 }
 
 export function updateGridProgressForProject(projectId: string, id: string, accumulatedResults: GridPoint[], stillPendingTasks: GridTaskPoint[]): void {
@@ -2673,11 +2729,13 @@ export function claimDueGridSchedules(now = Date.now()): DueGridSchedule[] {
  * once the slot is `maxDelayMs` old, so a permanent error doesn't retry until the next slot.
  */
 export function retryClaimedGridSchedule(
-  projectId: string, schedule: Pick<DueGridSchedule, 'series_id' | 'next_run_at' | 'scheduled_at'>,
+  projectId: string, schedule: Pick<DueGridSchedule, 'series_id' | 'next_run_at' | 'scheduled_at' | 'frequency'>,
   now = Date.now(), maxDelayMs = 6 * 3_600_000,
 ): boolean {
   const retryAt = now + 5 * 60_000;
-  if (retryAt - schedule.scheduled_at > maxDelayMs || retryAt >= schedule.next_run_at) return false;
+  // After a first retry scheduled_at is the retry time, so derive the original slot from the next one.
+  const slot = Math.min(schedule.scheduled_at, schedule.next_run_at - (schedule.frequency === 'weekly' ? 7 : 1) * 86_400_000);
+  if (retryAt - slot > maxDelayMs || retryAt >= schedule.next_run_at) return false;
   return getDbForProject(projectId).prepare(`UPDATE grid_schedules SET next_run_at = ?, updated_at = ?
     WHERE series_id = ? AND next_run_at = ?`).run(retryAt, now, schedule.series_id, schedule.next_run_at).changes === 1;
 }
@@ -2794,6 +2852,41 @@ export function getTopSearchesResults<T>(id: string): T[] | null {
   try { return JSON.parse(row.items) as T[]; } catch { return null; }
 }
 
+// --- Bell: Google Reviews and Site Audit ---
+
+export type LongTaskTool = 'reviews' | 'audit';
+export interface LongTask { id: string; tool: LongTaskTool; label: string; failed: boolean }
+
+const LONG_TASK_TABLES: Record<LongTaskTool, { table: string; label: string }> = {
+  reviews: { table: 'reviews_tasks', label: 'business' },
+  audit: { table: 'site_audit_tasks', label: 'target' },
+};
+/** Same limit as the worker: an older unfinished task is abandoned, not running. */
+const LONG_TASK_MAX_AGE_MS = 7 * 86_400_000;
+
+export function getLongTaskActivity(projectId: string, now = Date.now()): { running: LongTask[]; finished: LongTask[] } {
+  const db = getDbForProject(projectId);
+  const running: LongTask[] = [];
+  const finished: LongTask[] = [];
+  for (const tool of Object.keys(LONG_TASK_TABLES) as LongTaskTool[]) {
+    const { table, label } = LONG_TASK_TABLES[tool];
+    const rows = db.prepare(`SELECT id, ${label} AS label, status FROM ${table}
+      WHERE (status IN ('pending', 'in_progress') AND ts >= ?)
+        OR (status IN ('ready', 'finished', 'error') AND completed_at IS NOT NULL AND ready_seen_at IS NULL)
+      ORDER BY ts DESC LIMIT 50`).all(now - LONG_TASK_MAX_AGE_MS) as Array<{ id: string; label: string; status: string }>;
+    for (const row of rows) {
+      const task = { id: row.id, tool, label: row.label, failed: row.status === 'error' };
+      (row.status === 'pending' || row.status === 'in_progress' ? running : finished).push(task);
+    }
+  }
+  return { running, finished };
+}
+
+export function markLongTaskSeen(tool: LongTaskTool, id: string, projectId?: string): void {
+  const db = projectId ? getDbForProject(projectId) : getDb();
+  db.prepare(`UPDATE ${LONG_TASK_TABLES[tool].table} SET ready_seen_at = ? WHERE id = ? AND status IN ('ready', 'finished', 'error')`).run(Date.now(), id);
+}
+
 // --- Google Reviews ---
 
 export interface ReviewsTask {
@@ -2816,8 +2909,16 @@ export function saveReviewsTask(id: string, business: string, location: string, 
 }
 
 export function getReviewsTasks(): ReviewsTask[] {
-  const rows = getDb()
-    .prepare('SELECT id, ts, business, location, language, depth, sort_by, status, cost, result_count FROM reviews_tasks ORDER BY ts DESC LIMIT 30')
+  return reviewsTasksFromDb(getDb(), 'ORDER BY ts DESC LIMIT 30');
+}
+
+export function getPendingReviewsTasksForProject(projectId: string): ReviewsTask[] {
+  return reviewsTasksFromDb(getDbForProject(projectId), "WHERE status = 'pending' ORDER BY ts ASC");
+}
+
+function reviewsTasksFromDb(db: Database.Database, clause: string): ReviewsTask[] {
+  const rows = db
+    .prepare(`SELECT id, ts, business, location, language, depth, sort_by, status, cost, result_count FROM reviews_tasks ${clause}`)
     .all() as Array<{ id: string; ts: number; business: string; location: string; language: string; depth: number; sort_by: string; status: string; cost: number | null; result_count: number | null }>;
   return rows.map((r) => ({
     id: r.id, ts: r.ts, business: r.business, location: r.location, language: r.language,
@@ -2826,12 +2927,12 @@ export function getReviewsTasks(): ReviewsTask[] {
   }));
 }
 
-export function updateReviewsTask(id: string, status: ReviewsTask['status'], items: unknown[], cost?: number, resultCount?: number, meta?: unknown): void {
+export function updateReviewsTaskForProject(projectId: string, id: string, status: ReviewsTask['status'], items: unknown[], cost?: number, resultCount?: number, meta?: unknown): void {
   // Use COALESCE so that passing null preserves the existing cost (set at task_post time)
   const costVal = (cost !== undefined && cost > 0) ? cost : null;
-  getDb()
-    .prepare('UPDATE reviews_tasks SET status = ?, result = ?, cost = COALESCE(?, cost), result_count = ?, meta = ? WHERE id = ?')
-    .run(status, JSON.stringify(items), costVal, resultCount ?? items.length, meta != null ? JSON.stringify(meta) : null, id);
+  getDbForProject(projectId)
+    .prepare('UPDATE reviews_tasks SET status = ?, result = ?, cost = COALESCE(?, cost), result_count = ?, meta = ?, completed_at = ? WHERE id = ?')
+    .run(status, JSON.stringify(items), costVal, resultCount ?? items.length, meta != null ? JSON.stringify(meta) : null, Date.now(), id);
 }
 
 export function getReviewsTaskResult<T>(id: string): T[] | null {
@@ -3025,6 +3126,20 @@ export function getSiteAuditHistory(): SiteAuditEntry[] {
   }));
 }
 
+/** Audits still being crawled, limited to those DataForSEO can still return. */
+export function getUnfinishedSiteAuditIdsForProject(projectId: string, since: number): string[] {
+  const rows = getDbForProject(projectId)
+    .prepare("SELECT id FROM site_audit_tasks WHERE status IN ('pending', 'in_progress') AND ts >= ? ORDER BY ts ASC")
+    .all(since) as Array<{ id: string }>;
+  return rows.map((row) => row.id);
+}
+
+export function saveSiteAuditProgressForProject(projectId: string, id: string, pagesCrawled?: number): void {
+  getDbForProject(projectId)
+    .prepare("UPDATE site_audit_tasks SET status = 'in_progress', pages_crawled = COALESCE(?, pages_crawled) WHERE id = ? AND status IN ('pending', 'in_progress')")
+    .run(pagesCrawled ?? null, id);
+}
+
 export function getSiteAuditTask(id: string): SiteAuditEntry | null {
   const row = getDb()
     .prepare('SELECT id, ts, target, start_url, max_crawl_pages, status, pages_crawled, cost, error_message FROM site_audit_tasks WHERE id = ?')
@@ -3044,10 +3159,10 @@ export function upsertSiteAuditTask(entry: SiteAuditEntry): void {
     .run(entry.id, entry.ts, entry.target, entry.startUrl ?? null, entry.maxCrawlPages, entry.status, entry.pagesCrawled ?? null, entry.cost ?? null, entry.errorMessage ?? null);
 }
 
-export function saveSiteAuditResult<S, P>(id: string, summary: S, pages: P[], pagesCrawled?: number): void {
-  getDb()
-    .prepare("UPDATE site_audit_tasks SET summary = ?, pages = ?, status = 'finished', pages_crawled = COALESCE(?, pages_crawled) WHERE id = ?")
-    .run(JSON.stringify(summary), JSON.stringify(pages), pagesCrawled ?? null, id);
+export function saveSiteAuditResultForProject<S, P>(projectId: string, id: string, summary: S, pages: P[], pagesCrawled?: number): void {
+  getDbForProject(projectId)
+    .prepare("UPDATE site_audit_tasks SET summary = ?, pages = ?, status = 'finished', pages_crawled = COALESCE(?, pages_crawled), completed_at = ? WHERE id = ?")
+    .run(JSON.stringify(summary), JSON.stringify(pages), pagesCrawled ?? null, Date.now(), id);
 }
 
 export function getSiteAuditSummary<T>(id: string): T | null {
